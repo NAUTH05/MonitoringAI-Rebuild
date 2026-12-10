@@ -1,0 +1,77 @@
+import asyncio
+import shutil
+import time
+
+import psutil
+from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
+
+from .. import __version__
+from ..db import LoginSession, User
+from ..security import allowed, token_hash
+from .deps import current_user
+
+router = APIRouter(prefix="/api")
+
+
+@router.get("/health")
+def health():
+    return {"status": "ok", "version": __version__}
+
+
+@router.get("/system")
+def system(request: Request, user=Depends(current_user)):
+    runtime = request.app.state.runtime
+    disk = shutil.disk_usage(request.app.state.settings.data_dir)
+    return {
+        "worker_online": runtime.thread.is_alive() and time.time() - runtime.last_loop < 15,
+        "worker_heartbeat": runtime.last_loop,
+        "cpu_percent": psutil.cpu_percent(),
+        "memory_percent": psutil.virtual_memory().percent,
+        "disk_free_gb": round(disk.free / 1024**3, 1),
+        "capture_limit": runtime.settings.capture_limit,
+        "benchmark": {"enabled": runtime.bench.enabled, "error": runtime.bench.error},
+        "model": {
+            "detector_configured": bool(runtime.settings.detector_model or runtime.settings.detector_config),
+            "detector_loaded": runtime.detector is not None,
+            "ocr_loaded": runtime.plates is not None,
+            "provider": runtime.settings.provider,
+            "error": runtime.model_error,
+            "ocr_error": runtime.ocr_error,
+            "details": getattr(runtime.detector, "info", None),
+            "last_inference_ms": round(getattr(runtime.detector, "last_ms", 0), 2),
+        },
+        "cameras": {key: value for key, value in runtime.status.items() if allowed(user, key)},
+        "overlays": {key: value for key, value in runtime.overlay.items() if allowed(user, key)},
+        "capabilities": {
+            "preview": "JPEG polling / CPU decode",
+            "recording": False,
+            "clip": True,
+            "telegram": True,
+            "file_video": True,
+            "gpu_benchmark": False,
+            "test_data_isolated": True,
+        },
+    }
+
+
+@router.websocket("/ws")
+async def websocket(ws: WebSocket):
+    origin = ws.headers.get("origin")
+    if origin and origin.split("://", 1)[-1] != ws.headers.get("host"):
+        await ws.close(code=1008)
+        return
+    token = ws.cookies.get("camai_session", "")
+    await ws.accept()
+    try:
+        while True:
+            with ws.app.state.db.session() as db:
+                login = db.get(LoginSession, token_hash(token)) if token else None
+                user = db.get(User, login.user_id) if login and login.expires > time.time() else None
+                if not user or not user.active:
+                    await ws.close(code=1008)
+                    return
+            # No sensitive event contents in the tick; client refetches with current permissions.
+            await ws.send_json({"kind": "tick", "timestamp": time.time()})
+            await asyncio.sleep(2)
+    except WebSocketDisconnect:
+        pass

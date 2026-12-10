@@ -1,0 +1,194 @@
+import { Activity, Cpu, HardDrive, ShieldCheck } from "lucide-react";
+import { useApp } from "../App";
+import { sourceLabels, time } from "../api";
+import { Badge } from "../components";
+
+export default function SystemPage() {
+  const { system } = useApp();
+  if (!system) return <p>Đang lấy trạng thái…</p>;
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <span className="eyebrow">SỨC KHỎE & KHẢ NĂNG THỰC TẾ</span>
+          <h1>Hệ thống local</h1>
+          <p>Trạng thái nguồn video, AI và lưu trữ được theo dõi độc lập.</p>
+        </div>
+        <Badge tone={system.worker_online ? "success" : "danger"}>
+          {system.worker_online ? "Worker online" : "Worker chưa hoạt động"}
+        </Badge>
+      </div>
+      {system.benchmark?.enabled && (
+        <div className="notice">
+          MAI-BENCH đang ghi số liệu từ các luồng AI đang chạy.
+        </div>
+      )}
+      {system.benchmark?.error && (
+        <div className="notice danger-text">
+          MAI-BENCH ngừng ghi: {system.benchmark.error}
+        </div>
+      )}
+      <div className="stats">
+        <div>
+          <span>
+            <Cpu size={16} />
+            CPU
+          </span>
+          <strong>{system.cpu_percent}%</strong>
+          <small>Tải hiện tại của thiết bị</small>
+        </div>
+        <div>
+          <span>RAM</span>
+          <strong>{system.memory_percent}%</strong>
+          <small>Bộ nhớ đang sử dụng</small>
+        </div>
+        <div>
+          <span>
+            <HardDrive size={16} />
+            Đĩa còn trống
+          </span>
+          <strong>
+            {system.disk_free_gb}
+            <em> GB</em>
+          </strong>
+          <small>Ổ chứa dữ liệu local</small>
+        </div>
+        <div>
+          <span>
+            <Activity size={16} />
+            Ngân sách giải mã
+          </span>
+          <strong>
+            {system.capture_limit}
+            <em> luồng</em>
+          </strong>
+          <small>Giới hạn đồng thời, không phải số camera</small>
+        </div>
+      </div>
+      <div className="report-grid">
+        <section className="panel">
+          <div className="section-title">
+            <h2>Khả năng AI</h2>
+            <ShieldCheck size={18} />
+          </div>
+          <div className="report-notes">
+            <p>
+              <b>Detector:</b>{" "}
+              {system.model.detector_loaded
+                ? "Đã nạp"
+                : system.model.detector_configured
+                  ? "Đã khai báo, chưa nạp thành công"
+                  : "Chưa cấu hình"}
+            </p>
+            <p>
+              <b>OCR:</b>{" "}
+              {system.model.ocr_loaded
+                ? "Đã nạp"
+                : "Không nạp; nhận diện người/xe không cần OCR"}
+            </p>
+            <p>
+              <b>Provider yêu cầu:</b> {system.model.provider}
+            </p>
+            {system.model.error && (
+              <div className="notice">{system.model.error}</div>
+            )}
+            {system.model.details?.models?.map((model) => (
+              <p key={model.sha256}>
+                <b>{model.file}</b>: {model.provider} · {model.input.join("×")}{" "}
+                · {model.dtype}
+                <small>SHA256: {model.sha256}</small>
+              </p>
+            ))}
+            {system.model.detector_loaded && (
+              <p>
+                <b>Độ trễ lần suy luận gần nhất:</b>{" "}
+                {system.model.last_inference_ms} ms
+              </p>
+            )}
+            <p className="small">
+              Người và xe do model ONNX nhận diện. Nhãn “có thể trên xe” được
+              suy luận từ vị trí người–xe, chưa phải model phân loại tư thế. Độ
+              tin cậy detector không phải độ chính xác trên bộ kiểm thử.
+            </p>
+          </div>
+        </section>
+        <section className="panel">
+          <div className="section-title">
+            <h2>Phạm vi bản nền tảng</h2>
+          </div>
+          <div className="report-notes">
+            <p>
+              Đã có: nguồn RTSP dùng chung, preview ảnh cập nhật, quy tắc
+              module, ảnh và clip sự kiện, Telegram, video file, xác minh, CSV
+              và dữ liệu thử tách biệt.
+            </p>
+            <p>
+              Chưa có: video WebRTC/HLS, ghi 24/7, retention tự động và chứng
+              nhận tải dài ngày.
+            </p>
+            <p>
+              Metadata dùng SQLite local mặc định; PostgreSQL có thể cấu hình
+              qua biến môi trường. Không coi cấu hình phát triển là triển khai
+              production.
+            </p>
+          </div>
+        </section>
+      </div>
+      <section className="panel">
+        <div className="section-title">
+          <h2>Trạng thái từng camera</h2>
+        </div>
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Camera</th>
+                <th>Nguồn</th>
+                <th>Khung gần nhất</th>
+                <th>Module áp dụng</th>
+                <th>Chẩn đoán</th>
+                <th>FPS nguồn / thu / AI</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(system.cameras).map(([id, c]) => (
+                <tr key={id}>
+                  <td>{id}</td>
+                  <td>{sourceLabels[c.source] || c.source}</td>
+                  <td>{c.last_frame_at ? time(c.last_frame_at) : "Chưa có"}</td>
+                  <td>
+                    {Object.entries(c.modules).map(([name, m]) => (
+                      <div key={name}>
+                        {name}: {m.state} · v{m.applied_version}/
+                        {m.saved_version}
+                        {m.error && (
+                          <small className="danger-text">{m.error}</small>
+                        )}
+                      </div>
+                    ))}
+                  </td>
+                  <td>{c.error || "—"}</td>
+                  <td>
+                    {[
+                      c.cadence?.source_fps,
+                      c.cadence?.capture_fps,
+                      c.cadence?.ai_fps,
+                    ]
+                      .map((v) => (v == null ? "—" : v.toFixed(2)))
+                      .join(" / ")}
+                    <small>
+                      {c.cadence?.skipped_frames ?? 0} khung chưa xử lý ·{" "}
+                      {c.cadence?.fps_mode === "source"
+                        ? "Theo nguồn"
+                        : "Có giới hạn"}
+                    </small>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}

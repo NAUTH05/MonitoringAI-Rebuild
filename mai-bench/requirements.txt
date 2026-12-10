@@ -1,0 +1,9 @@
+# Uses AI_Monitoring's existing ONNX/NumPy/OpenCV headless environment.
+# No PyTorch, Ultralytics or second OpenCV package.
+pandas>=2.2,<4
+scipy>=1.14,<2
+PyYAML>=6,<7
+matplotlib>=3.9,<4
+scikit-learn>=1.5,<2
+psutil>=6
+pytest>=8,<10

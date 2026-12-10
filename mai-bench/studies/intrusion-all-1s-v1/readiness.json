@@ -1,0 +1,22 @@
+{
+  "status": "WAITING_FOR_INDEPENDENT_DATA",
+  "issues": [
+    "Missing human attestation: independent_from_ai",
+    "Missing human attestation: adjudicated",
+    "Missing human attestation: roi_frozen_before_labels",
+    "Missing human attestation: split_by_recording_session",
+    "Missing human attestation: physical_locations_verified",
+    "Set EMPIRICAL only after independent adjudicated annotation is complete.",
+    "Independent val and test recording sessions are required; exploratory videos do not qualify.",
+    "At least two independent TEST recording sessions are needed for session-cluster bootstrap.",
+    "At least two verified physical camera locations are required.",
+    "TEST episodes: 0/139 minimum.",
+    "At least 30 explicitly reviewed negative test passes are required.",
+    "Reviewed background exposure: 0.000/10 h minimum; no loop inflation.",
+    "At least 20% independent shared A/B review coverage is required."
+  ],
+  "test_episodes": 0,
+  "background_hours": 0.0,
+  "shared_review_fraction": 0,
+  "metric_scope": "temporal one-to-one object-episode matching; no bounding-box mAP claim"
+}

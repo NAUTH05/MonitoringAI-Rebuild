@@ -1,0 +1,73 @@
+schema_version: 2
+project:
+  run_id: field-study-v2
+  out_dir: runs/field-study-v2
+  data_kind: UNLABELLED  # EMPIRICAL only after full adjudication; SYNTHETIC never publication data
+production:
+  repo: ..
+  expected_commit: ade038b8da08120b9fc82232a5dec7114429bab8
+  baseline_origin: DECLARED_NOT_OBSERVED
+  person_model: ../ai-cam/models/intrusion/person_model.pt
+  pose_model: ../ai-cam/models/intrusion/yolov8n-pose.pt
+  policy:
+    sensitivityProfile: LEGACY
+    riderAware: false
+    processingFps: 5
+  settings:
+    device: auto
+    use_fp16: true
+    prefer_tensorrt: false
+    processing_fps: 5
+    person_conf: 0.35
+    pose_keypoint_conf: 0.5
+    overlap_threshold: 0.15
+    min_inside_frames: 3
+    intrusion_dwell_ms: 1000
+    event_cooldown_ms: 5000
+    roi_exit_frames: 5
+    track_lost_frames: 30
+  explicit_thresholds: [person_conf, overlap_threshold, min_inside_frames, intrusion_dwell_ms]
+compatibility:
+  receipt: compatibility.json
+# Historical manuscript-4b C0-C5 parameters, not the deployed task configuration.
+fsm:
+  f: 5
+  person_conf: 0.35
+  tau: 0.15
+  N: 3
+  Td_ms: 1000
+  Tc_ms: 5000
+  M: 5
+  L: 30
+data:
+  videos_dir: data/videos
+  videos_csv: data/videos.csv
+  labels_csv: data/labels.csv
+  negatives_csv: data/negatives.csv
+  # review_coverage_csv: data/review_coverage.csv  # video,annotator,t_start_s,t_end_s; required for kappa
+replay:
+  mode: fixed_cadence_offline  # observed_cadence requires a mapped cadence_csv per video
+eval:
+  delta_s: 3.0
+  bootstrap: 2000
+  seed: 2026
+  tune: true
+  tau_grid: [0.05, 0.1, 0.15, 0.2, 0.3]
+  td_grid_ms: [300, 500, 950, 1000]
+  select: f1
+  max_fa_per_h: 1
+live:
+  hook_log_dir: data/hook_logs
+  db_url_env: MAI_BENCH_READONLY_DSN
+  inspect_evidence: false
+  storage:
+    type: local
+    root: ../ai-cam/data/events
+    public_prefixes: []
+    max_bytes: 10485760
+  # Optional minio adapter: type: minio; endpoint; bucket; secure;
+  # access_key_env; secret_key_env. Never fetch a host taken from an Event URL.
+  scale_csv: data/scale.csv
+  gt_time_reference: decoded_frame_arrival  # true E2E requires synchronized_external_ground_truth
+  clock_offsets:
+    status: NOT MEASURED

@@ -1,0 +1,256 @@
+"""Shared, bounded RTSP capture. No credentials are returned to the browser."""
+
+import os
+
+os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
+
+import math
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw
+
+from .core.types import Track
+
+
+@dataclass
+class Frame:
+    image: np.ndarray
+    timestamp: float
+    sequence: int
+    position: float | None = None
+    generation: int = 0
+    capture_monotonic: float = 0
+    source_frame_index: int | None = None
+
+
+class Source:
+    def __init__(self, url, kind="rtsp", loop=False):
+        self.url = url
+        self.kind, self.loop = kind, loop
+        self.paused = False
+        self.ended = False
+        self.restart = threading.Event()
+        self.generation = 0
+        self.duration = 0
+        self.source_fps = None
+        self.arrivals = deque(maxlen=120)
+        self.frame = None
+        self.error = "Đang mở video" if kind == "file" else "Đang kết nối nguồn RTSP"
+        self.last_used = time.monotonic()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.run, daemon=True, name="video-capture")
+        self.thread.start()
+
+    def run(self):
+        if self.kind == "file":
+            self.run_file()
+            return
+        sequence, backoff = 0, 1
+        while not self.stop.is_set():
+            cap = cv2.VideoCapture(
+                self.url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 4000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 4000]
+            )
+            try:
+                reported = cap.get(cv2.CAP_PROP_FPS)
+                self.source_fps = reported if math.isfinite(reported) and reported > 0 else None
+                if not cap.isOpened():
+                    self.error = "Không mở được camera. Kiểm tra mạng, RTSP và tài khoản."
+                while cap.isOpened() and not self.stop.is_set():
+                    ok, image = cap.read()
+                    if not ok:
+                        self.error = "Nguồn video bị gián đoạn; đang kết nối lại"
+                        break
+                    sequence += 1
+                    self.publish(Frame(image, time.time(), sequence))
+                    self.error = ""
+                    backoff = 1
+            finally:
+                cap.release()
+            self.stop.wait(backoff)
+            backoff = min(30, backoff * 2)
+
+    def run_file(self):
+        cap = cv2.VideoCapture(self.url, cv2.CAP_FFMPEG)
+        try:
+            if not cap.isOpened():
+                self.error = "Không mở được file video; kiểm tra file còn tồn tại và codec"
+                return
+            fps = cap.get(cv2.CAP_PROP_FPS) or 25
+            self.source_fps = fps
+            self.duration = cap.get(cv2.CAP_PROP_FRAME_COUNT) / fps
+            sequence, anchor, last_pts = 0, time.monotonic(), -1.0
+            while not self.stop.is_set():
+                if self.restart.is_set():
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    self.restart.clear()
+                    self.generation += 1
+                    self.ended = False
+                    self.frame = None
+                    anchor, last_pts = time.monotonic(), -1.0
+                if self.paused or self.ended:
+                    self.stop.wait(0.05)
+                    anchor = time.monotonic() - (self.frame.position if self.frame else 0)
+                    continue
+                ok, image = cap.read()
+                if not ok:
+                    if self.loop:
+                        self.restart.set()
+                    else:
+                        self.ended = True
+                        self.error = "Video đã kết thúc; chọn Phát lại để chạy từ đầu"
+                    continue
+                sequence += 1
+                index = max(0, int(cap.get(cv2.CAP_PROP_POS_FRAMES)) - 1)
+                pts = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
+                if not math.isfinite(pts) or pts < 0 or pts <= last_pts:
+                    pts = index / fps
+                if pts <= last_pts:
+                    self.error = "Video không có timestamp tăng dần"
+                    return
+                if self.stop.wait(max(0, anchor + pts - time.monotonic())):
+                    break
+                if self.restart.is_set():
+                    continue
+                self.publish(Frame(image, time.time(), sequence, pts, self.generation, source_frame_index=index))
+                last_pts = pts
+                self.error = ""
+        finally:
+            cap.release()
+
+    def publish(self, frame):
+        frame.capture_monotonic = time.monotonic()
+        self.arrivals.append(frame.capture_monotonic)
+        self.frame = frame
+
+    def statistics(self):
+        arrivals = tuple(self.arrivals)
+        return {
+            "source_fps": self.source_fps,
+            "capture_fps": (len(arrivals) - 1) / (arrivals[-1] - arrivals[0])
+            if len(arrivals) > 1 and arrivals[-1] > arrivals[0]
+            else None,
+            "source_sequence": self.frame.sequence if self.frame else 0,
+        }
+
+    def playback(self):
+        return {
+            "state": "ended" if self.ended else "paused" if self.paused else "playing",
+            "position": self.frame.position if self.frame else 0,
+            "duration": self.duration,
+            "loop": self.loop,
+            "generation": self.generation,
+        }
+
+
+class VideoHub:
+    def __init__(self, limit=2):
+        self.limit = limit
+        self.sources = {}
+        self.lock = threading.Lock()
+
+    def get(self, key, url, kind="rtsp", loop=False):
+        with self.lock:
+            for old_key, source in list(self.sources.items()):
+                if (
+                    source.stop.is_set()
+                    or time.monotonic() - source.last_used > 20
+                    or (old_key == key and source.url != url)
+                ):
+                    source.stop.set()
+                    source.thread.join(timeout=5)
+                    if not source.thread.is_alive():
+                        del self.sources[old_key]
+            if key not in self.sources:
+                if len(self.sources) >= self.limit:
+                    return None, "Đã đạt giới hạn luồng giải mã; đóng camera khác hoặc chờ 20 giây"
+                self.sources[key] = Source(url, kind, loop)
+            source = self.sources[key]
+            source.last_used = time.monotonic()
+            if source.stop.is_set():
+                return None, "Đang chờ bộ giải mã cũ dừng"
+            if source.frame and (
+                time.time() - source.frame.timestamp < 10 or (kind == "file" and (source.paused or source.ended))
+            ):
+                return source.frame, ""
+            return None, source.error or "Khung hình đã cũ; đang phục hồi kết nối"
+
+    def playback(self, camera_id, action=None):
+        with self.lock:
+            source = self.sources.get(camera_id + ":analysis")
+            if not source or source.kind != "file":
+                return {"state": "idle", "position": 0, "duration": 0}
+            source.last_used = time.monotonic()
+            if action == "restart":
+                source.paused = False
+                source.restart.set()
+            elif action:
+                source.paused = action == "pause"
+            return source.playback()
+
+    def statistics(self, camera_id):
+        with self.lock:
+            source = self.sources.get(camera_id + ":analysis")
+            return source.statistics() if source else {}
+
+    def invalidate(self, camera_id):
+        with self.lock:
+            for key in list(self.sources):
+                if key.startswith(camera_id + ":"):
+                    source = self.sources[key]
+                    source.stop.set()
+                    source.thread.join(timeout=5)
+                    if not source.thread.is_alive():
+                        self.sources.pop(key)
+
+    def close(self):
+        with self.lock:
+            sources = list(self.sources.values())
+            self.sources.clear()
+        for source in sources:
+            source.stop.set()
+        for source in sources:
+            source.thread.join(timeout=5)
+
+
+def demo_frame(timestamp):
+    """Explicitly synthetic scene; these tracks never enter production reports."""
+    phase = timestamp % 24
+    image = Image.new("RGB", (960, 540), "#13252d")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 180, 960, 480), fill="#293a40")
+    for x in range(0, 960, 120):
+        draw.rectangle((x, 325, x + 60, 329), fill="#7b8b8d")
+    for x, height in [(30, 110), (200, 90), (410, 130), (650, 110), (820, 80)]:
+        draw.rectangle((x, 180 - height, x + 100, 175), fill="#1e363f")
+    car_x = 0.15 if phase < 10 else 0.9 - (phase - 10) / 18
+    car_x = max(0.1, min(0.85, car_x))
+    person_x = 0.5 + math.sin(phase / 3) * 0.15
+    car = Track("demo-car-" + str(int(timestamp // 24)), "car", (car_x, 0.54, car_x + 0.12, 0.7), 0.99, "30A12345")
+    person = Track("demo-person-" + str(int(timestamp // 24)), "person", (person_x, 0.28, person_x + 0.045, 0.5), 0.99)
+    for track in (car, person):
+        x1, y1, x2, y2 = [int(v * (960 if i % 2 == 0 else 540)) for i, v in enumerate(track.box)]
+        if track.label == "car":
+            draw.rounded_rectangle((x1, y1, x2, y2), radius=12, fill="#a8c3c4")
+            draw.rectangle((x1 + 20, y1 + 10, x2 - 15, y1 + 35), fill="#41606b")
+        else:
+            draw.ellipse((x1 + 10, y1, x2 - 10, y1 + 24), fill="#e8c9a4")
+            draw.rounded_rectangle((x1 + 5, y1 + 25, x2 - 5, y2), radius=8, fill="#d4b76f")
+    draw.text((24, 20), "SIMULATED CAMERA / NO REAL DETECTION", fill="#89ded0")
+    draw.text((24, 510), time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(timestamp)), fill="#9bb1b6")
+    return Frame(cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR), timestamp, int(timestamp * 5)), [car, person]
+
+
+def jpeg(frame, max_width=960, max_height=540):
+    image = frame.image
+    scale = min(1, max_width / image.shape[1], max_height / image.shape[0])
+    if scale < 1:
+        image = cv2.resize(image, (max(1, round(image.shape[1] * scale)), max(1, round(image.shape[0] * scale))))
+    ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    if not ok:
+        raise ValueError("Không mã hóa được ảnh")
+    return encoded.tobytes()

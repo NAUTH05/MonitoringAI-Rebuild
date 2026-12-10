@@ -1,0 +1,50 @@
+schema_version: 3
+project:
+  run_id: intrusion-study
+  out_dir: runs/intrusion-study
+  data_kind: UNLABELLED
+production:
+  repo: ..
+  detector_config: ../models/detector.json
+  provider: CUDAExecutionProvider
+  baseline_origin: CAMERA_EXPORT
+  policy:
+    processingFps: 0
+    params: {duration: 2, confidence: 0.45, severity: medium}
+compatibility:
+  receipt: compatibility.json
+data:
+  videos_dir: .
+  videos_csv: data/videos.csv
+  labels_csv: data/labels.csv
+  negatives_csv: data/negatives.csv
+replay:
+  mode: source_native_offline
+# C0-C5 are historical research rules, not AI_Monitoring's configuration.
+fsm:
+  f: 5
+  person_conf: 0.45
+  tau: 0.15
+  N: 3
+  Td_ms: 1000
+  Tc_ms: 5000
+  M: 5
+  L: 30
+eval:
+  delta_s: 3.0
+  bootstrap: 2000
+  seed: 2026
+  tune: false
+  tau_grid: [0.05, 0.1, 0.15, 0.2, 0.3]
+  td_grid_ms: [300, 500, 950, 1000]
+  select: f1
+  max_fa_per_h: 1
+live:
+  database: ../var/monitoring.db
+  secret_key: ../var/secret.key
+  evidence_root: ../var/evidence
+  hook_log_dir: runs/intrusion-study/hooks
+  generation: 0
+  gt_time_reference: video_presentation_timestamp
+  inspect_evidence: true
+  scale_csv: data/scale.csv

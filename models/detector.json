@@ -1,0 +1,59 @@
+{
+  "description": "SCADA person + vehicle FP16, ONNX Runtime only, no OCR",
+  "input_size": 640,
+  "gpu_memory_mb_per_model": 384,
+  "cpu_threads": 2,
+  "models": [
+    {
+      "path": "person_model.fp16.b1-640.onnx",
+      "sha256": "7ea4ae2651e4ac7fc68cedcaf4724b3620b8ff3fec3b8d2c9639fb6996dba113",
+      "labels": {
+        "0": "person"
+      },
+      "class_count": 1,
+      "confidence": 0.4,
+      "source": "D:\\WORK2\\CLONE\\scada-camera-ai\\scada-camera-ai\\models\\person_model.fp16.onnx",
+      "label_source": "Static names dictionary in matching PT checkpoint; models/detector.yaml. PT not executed.",
+      "original_path": "person_model.fp16.onnx",
+      "original_sha256": "8c384c30b7f656a54ca281d4adbd0a4b9655a15a1f7c0f5adf44c092768d71c4",
+      "preparation": {
+        "method": "clear_intermediate_value_info_and_fix_io_profile_v1",
+        "input": [
+          1,
+          3,
+          640,
+          640
+        ],
+        "nodes_unchanged": true,
+        "initializers_unchanged": true
+      }
+    },
+    {
+      "path": "vehicle_model.fp16.b1-640.onnx",
+      "sha256": "f0904c68c2df323b46477c5b4c768873c6920f811d4364b1b6a968ddb853ff30",
+      "labels": {
+        "0": "motorcycle",
+        "1": "car",
+        "2": "bus",
+        "3": "truck"
+      },
+      "class_count": 4,
+      "confidence": 0.35,
+      "source": "D:\\WORK2\\CLONE\\scada-camera-ai\\scada-camera-ai\\models\\vehicle_model.fp16.onnx",
+      "label_source": "Static names dictionary in matching PT checkpoint; models/detector.yaml. PT not executed.",
+      "original_path": "vehicle_model.fp16.onnx",
+      "original_sha256": "7972d6b482e1b5a340097bc6173f67d37e669d00df1e037c48c73d01a8e71ea9",
+      "preparation": {
+        "method": "clear_intermediate_value_info_and_fix_io_profile_v1",
+        "input": [
+          1,
+          3,
+          640,
+          640
+        ],
+        "nodes_unchanged": true,
+        "initializers_unchanged": true
+      }
+    }
+  ]
+}
