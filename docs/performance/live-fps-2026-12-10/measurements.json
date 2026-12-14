@@ -1,0 +1,889 @@
+[
+  {
+    "run": "baseline-A",
+    "seconds": 20.499799999999812,
+    "render_fps": {
+      "Video FPS 0-0": 1.317
+    },
+    "cpu": 6.77,
+    "process_cpu": 34.7,
+    "rss_mib": 1458.5,
+    "gpu_mean": 0.05,
+    "vram_peak_mib": 1303,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 846
+      }
+    },
+    "ai_actual_fps": 0,
+    "inference_p50": null,
+    "inference_p95": null,
+    "jpeg_p50": 2.4418000002697227,
+    "jpeg_p95": 2.614500000163389,
+    "lock_wait_p50": 0.00399999953515362,
+    "lock_wait_p95": 0.6981000005907845,
+    "http_p50": 8.099999999627471,
+    "http_p95": 9.699999999254942,
+    "http_age_p50": 24.078125,
+    "image_decode_p50": 2.7999999998137355,
+    "debug": [],
+    "clients": {
+      "fps-0": null,
+      "fps-1": null,
+      "fps-2": null,
+      "fps-3": null
+    },
+    "errors": [
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft"
+    ],
+    "native_decoders": 0
+  },
+  {
+    "run": "baseline-B",
+    "seconds": 20.507399999999443,
+    "render_fps": {
+      "Video FPS 0-0": 1.317
+    },
+    "cpu": 7.55,
+    "process_cpu": 46.44,
+    "rss_mib": 1465.7,
+    "gpu_mean": 6.85,
+    "vram_peak_mib": 1306,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 24.9685270667246,
+        "source_sequence": 1542
+      }
+    },
+    "ai_actual_fps": 4.923,
+    "inference_p50": 14.272999999775493,
+    "inference_p95": 17.701100000522274,
+    "jpeg_p50": 1.1677000002237037,
+    "jpeg_p95": 2.480400000422378,
+    "lock_wait_p50": 0.004099999387108255,
+    "lock_wait_p95": 1.175899999907415,
+    "http_p50": 8.299999999813735,
+    "http_p95": 10.100000000558794,
+    "http_age_p50": 25.9765625,
+    "image_decode_p50": 2.7999999998137355,
+    "debug": [],
+    "clients": {
+      "fps-0": null,
+      "fps-1": null,
+      "fps-2": null,
+      "fps-3": null
+    },
+    "errors": [
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft"
+    ],
+    "native_decoders": 0
+  },
+  {
+    "run": "baseline-C",
+    "seconds": 20.515399999999442,
+    "render_fps": {
+      "Video FPS 0-0": 1.316
+    },
+    "cpu": 11.55,
+    "process_cpu": 39.91,
+    "rss_mib": 1475.4,
+    "gpu_mean": 3.75,
+    "vram_peak_mib": 1315,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 2240
+      }
+    },
+    "ai_actual_fps": 4.923,
+    "inference_p50": 14.220099999874947,
+    "inference_p95": 17.150899999251124,
+    "jpeg_p50": 1.1408999998820946,
+    "jpeg_p95": 2.51509999998234,
+    "lock_wait_p50": 0.0037999998312443495,
+    "lock_wait_p95": 1.2799999994967948,
+    "http_p50": 8.200000000186265,
+    "http_p95": 10.299999999813735,
+    "http_age_p50": 29.490234375,
+    "image_decode_p50": 2.7000000001862645,
+    "debug": [],
+    "clients": {
+      "fps-0": null,
+      "fps-1": null,
+      "fps-2": null,
+      "fps-3": null
+    },
+    "errors": [
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft"
+    ],
+    "native_decoders": 0
+  },
+  {
+    "run": "baseline-E",
+    "seconds": 20.515599999999626,
+    "render_fps": {
+      "Video FPS 1-1": 1.316,
+      "Video FPS 0-0": 1.316
+    },
+    "cpu": 16.47,
+    "process_cpu": 57.67,
+    "rss_mib": 1532.9,
+    "gpu_mean": 0.05,
+    "vram_peak_mib": 1329,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 2935
+      },
+      "fps-1:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 635
+      }
+    },
+    "ai_actual_fps": 0,
+    "inference_p50": null,
+    "inference_p95": null,
+    "jpeg_p50": 2.417099999547645,
+    "jpeg_p95": 2.7524999995875987,
+    "lock_wait_p50": 0.0038999996831989847,
+    "lock_wait_p95": 1.1138999998365762,
+    "http_p50": 8.400000000372529,
+    "http_p95": 11.199999999254942,
+    "http_age_p50": 18.3125,
+    "image_decode_p50": 2.7000000001862645,
+    "debug": [],
+    "clients": {
+      "fps-0": null,
+      "fps-1": null,
+      "fps-2": null,
+      "fps-3": null
+    },
+    "errors": [
+      "\u0110\u00e3 \u0111\u1ea1t gi\u1edbi h\u1ea1n lu\u1ed3ng gi\u1ea3i m\u00e3; \u0111\u00f3ng camera kh\u00e1c ho\u1eb7c ch\u1edd 20 gi\u00e2y",
+      "\u0110\u00e3 \u0111\u1ea1t gi\u1edbi h\u1ea1n lu\u1ed3ng gi\u1ea3i m\u00e3; \u0111\u00f3ng camera kh\u00e1c ho\u1eb7c ch\u1edd 20 gi\u00e2y"
+    ],
+    "native_decoders": 0
+  },
+  {
+    "run": "baseline-E4",
+    "seconds": 20.496599999999628,
+    "render_fps": {
+      "Video FPS 1-1": 1.317,
+      "Video FPS 0-0": 1.317,
+      "Video FPS 3-3": 1.317,
+      "Video FPS 2-2": 1.317
+    },
+    "cpu": 9.43,
+    "process_cpu": 91.66,
+    "rss_mib": 387.3,
+    "gpu_mean": 0.3,
+    "vram_peak_mib": 1283,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 3000
+      },
+      "fps-1:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 2999
+      },
+      "fps-2:analysis": {
+        "source_fps": 25,
+        "capture_fps": 24.9685270667246,
+        "source_sequence": 2997
+      },
+      "fps-3:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 2998
+      }
+    },
+    "ai_actual_fps": 0,
+    "inference_p50": null,
+    "inference_p95": null,
+    "jpeg_p50": 2.4276999993162462,
+    "jpeg_p95": 2.8156999997008825,
+    "lock_wait_p50": 0.00399999953515362,
+    "lock_wait_p95": 0.9479000000283122,
+    "http_p50": 8.5,
+    "http_p95": 10.799999998882413,
+    "http_age_p50": 24.57421875,
+    "image_decode_p50": 2.799999998882413,
+    "debug": [],
+    "clients": {
+      "fps-0": null,
+      "fps-1": null,
+      "fps-2": null,
+      "fps-3": null
+    },
+    "errors": [],
+    "native_decoders": 0
+  },
+  {
+    "run": "baseline-F",
+    "seconds": 20.4895,
+    "render_fps": {
+      "Video FPS 0-0": 1.318,
+      "Video FPS 0-4": 1.318
+    },
+    "cpu": 12.43,
+    "process_cpu": 37.3,
+    "rss_mib": 1468.0,
+    "gpu_mean": 0.65,
+    "vram_peak_mib": 1377,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.137304604988035,
+        "source_sequence": 6781
+      }
+    },
+    "ai_actual_fps": 0,
+    "inference_p50": null,
+    "inference_p95": null,
+    "jpeg_p50": 2.402000000074622,
+    "jpeg_p95": 2.5234000004275003,
+    "lock_wait_p50": 0.0036999999792897142,
+    "lock_wait_p95": 1.0056999999505933,
+    "http_p50": 8,
+    "http_p95": 9.899999999441206,
+    "http_age_p50": 24.080810546875,
+    "image_decode_p50": 2.7000000001862645,
+    "debug": [],
+    "clients": {
+      "fps-0": null,
+      "fps-1": null,
+      "fps-2": null,
+      "fps-3": null
+    },
+    "errors": [
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft"
+    ],
+    "native_decoders": 0
+  },
+  {
+    "run": "final-A",
+    "seconds": 20.495900000000372,
+    "render_fps": {
+      "Video FPS 0-0": 24.981
+    },
+    "cpu": 14.25,
+    "process_cpu": 35.62,
+    "rss_mib": 1480.7,
+    "gpu_mean": 1.35,
+    "vram_peak_mib": 1288,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 3681,
+        "frame_age_ms": 16.000000000531145
+      }
+    },
+    "ai_actual_fps": 0,
+    "inference_p50": null,
+    "inference_p95": null,
+    "jpeg_p50": null,
+    "jpeg_p95": null,
+    "lock_wait_p50": null,
+    "lock_wait_p95": null,
+    "http_p50": null,
+    "http_p95": null,
+    "http_age_p50": null,
+    "image_decode_p50": null,
+    "debug": [
+      {
+        "renderFps": "24.99",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "8.3"
+      },
+      {},
+      {},
+      {}
+    ],
+    "clients": {
+      "fps-0": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 24.99445687448536,
+          "dropped_frames": 0,
+          "timeline_error_ms": 35.99999999999959,
+          "delivery_fps": 0
+        }
+      ],
+      "fps-1": [],
+      "fps-2": [],
+      "fps-3": []
+    },
+    "errors": [
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft"
+    ],
+    "native_decoders": 1
+  },
+  {
+    "run": "final-B",
+    "seconds": 20.516600000000558,
+    "render_fps": {
+      "Video FPS 0-0": 25.004
+    },
+    "cpu": 19.37,
+    "process_cpu": 41.37,
+    "rss_mib": 1477.0,
+    "gpu_mean": 7.15,
+    "vram_peak_mib": 1309,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 24.968527066719837,
+        "source_sequence": 1569,
+        "frame_age_ms": 30.99999999994907
+      }
+    },
+    "ai_actual_fps": 4.923,
+    "inference_p50": 14.706500000102096,
+    "inference_p95": 16.919900000175403,
+    "jpeg_p50": 1.1094999999841093,
+    "jpeg_p95": 1.5007000001787674,
+    "lock_wait_p50": null,
+    "lock_wait_p95": null,
+    "http_p50": null,
+    "http_p95": null,
+    "http_age_p50": null,
+    "image_decode_p50": null,
+    "debug": [
+      {
+        "renderFps": "25.00",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "14.7"
+      },
+      {},
+      {},
+      {}
+    ],
+    "clients": {
+      "fps-0": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 24.993449297564077,
+          "dropped_frames": 0,
+          "timeline_error_ms": 28.80000000000038,
+          "delivery_fps": 0
+        }
+      ],
+      "fps-1": [],
+      "fps-2": [],
+      "fps-3": []
+    },
+    "errors": [
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft"
+    ],
+    "native_decoders": 1
+  },
+  {
+    "run": "final-C",
+    "seconds": 20.510699999999254,
+    "render_fps": {
+      "Video FPS 0-0": 24.963
+    },
+    "cpu": 13.08,
+    "process_cpu": 46.2,
+    "rss_mib": 1479.0,
+    "gpu_mean": 5,
+    "vram_peak_mib": 1329,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 24.968527066719837,
+        "source_sequence": 2268,
+        "frame_age_ms": 30.99999999994907
+      }
+    },
+    "ai_actual_fps": 4.923,
+    "inference_p50": 14.396300000043993,
+    "inference_p95": 18.221899999844027,
+    "jpeg_p50": 1.083699999981036,
+    "jpeg_p95": 2.3801999996067025,
+    "lock_wait_p50": null,
+    "lock_wait_p95": null,
+    "http_p50": null,
+    "http_p95": null,
+    "http_age_p50": null,
+    "image_decode_p50": null,
+    "debug": [
+      {
+        "renderFps": "25.00",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "22.4"
+      },
+      {},
+      {},
+      {}
+    ],
+    "clients": {
+      "fps-0": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 24.993953075867804,
+          "dropped_frames": 0,
+          "timeline_error_ms": 1.5999999999998238,
+          "delivery_fps": 0
+        }
+      ],
+      "fps-1": [],
+      "fps-2": [],
+      "fps-3": []
+    },
+    "errors": [
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft"
+    ],
+    "native_decoders": 1
+  },
+  {
+    "run": "final-E",
+    "seconds": 20.5005,
+    "render_fps": {
+      "Video FPS 3-3": 25.024,
+      "Video FPS 2-2": 25.024
+    },
+    "cpu": 10.86,
+    "process_cpu": 58.94,
+    "rss_mib": 256.3,
+    "gpu_mean": 2.45,
+    "vram_peak_mib": 1147,
+    "capture": {
+      "fps-3:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 1428,
+        "frame_age_ms": 14.999999999417923
+      },
+      "fps-2:analysis": {
+        "source_fps": 25,
+        "capture_fps": 24.973767051419628,
+        "source_sequence": 1427,
+        "frame_age_ms": 0
+      }
+    },
+    "ai_actual_fps": 0,
+    "inference_p50": null,
+    "inference_p95": null,
+    "jpeg_p50": null,
+    "jpeg_p95": null,
+    "lock_wait_p50": null,
+    "lock_wait_p95": null,
+    "http_p50": null,
+    "http_p95": null,
+    "http_age_p50": null,
+    "image_decode_p50": null,
+    "debug": [
+      {
+        "renderFps": "0.00",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "0.0"
+      },
+      {
+        "renderFps": "0.00",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "0.0"
+      },
+      {
+        "renderFps": "25.00",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "12.3"
+      },
+      {
+        "renderFps": "24.99",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "31.5"
+      }
+    ],
+    "clients": {
+      "fps-0": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 0,
+          "dropped_frames": 0,
+          "timeline_error_ms": 0,
+          "delivery_fps": 0
+        }
+      ],
+      "fps-1": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 0,
+          "dropped_frames": 0,
+          "timeline_error_ms": 0,
+          "delivery_fps": 0
+        }
+      ],
+      "fps-2": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 24.99395307586311,
+          "dropped_frames": 0,
+          "timeline_error_ms": 24.500000000003297,
+          "delivery_fps": 0
+        }
+      ],
+      "fps-3": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 24.99445687448536,
+          "dropped_frames": 0,
+          "timeline_error_ms": 22.60000000000062,
+          "delivery_fps": 0
+        }
+      ]
+    },
+    "errors": [
+      "\u0110\u00e3 \u0111\u1ea1t gi\u1edbi h\u1ea1n lu\u1ed3ng gi\u1ea3i m\u00e3; \u0111\u00f3ng camera kh\u00e1c ho\u1eb7c ch\u1edd 20 gi\u00e2y",
+      "\u0110\u00e3 \u0111\u1ea1t gi\u1edbi h\u1ea1n lu\u1ed3ng gi\u1ea3i m\u00e3; \u0111\u00f3ng camera kh\u00e1c ho\u1eb7c ch\u1edd 20 gi\u00e2y"
+    ],
+    "native_decoders": 4
+  },
+  {
+    "run": "final-E4",
+    "seconds": 20.52789999999944,
+    "render_fps": {
+      "Video FPS 0-0": 25.039,
+      "Video FPS 1-1": 25.039,
+      "Video FPS 2-2": 25.039,
+      "Video FPS 3-3": 24.99
+    },
+    "cpu": 23.73,
+    "process_cpu": 99.56,
+    "rss_mib": 404.1,
+    "gpu_mean": 5.45,
+    "vram_peak_mib": 1291,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 24.973767051419628,
+        "source_sequence": 3434,
+        "frame_age_ms": 0
+      },
+      "fps-1:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 3209,
+        "frame_age_ms": 46.999999998661224
+      },
+      "fps-3:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 610,
+        "frame_age_ms": 30.999999999039574
+      },
+      "fps-2:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 610,
+        "frame_age_ms": 0
+      }
+    },
+    "ai_actual_fps": 0,
+    "inference_p50": null,
+    "inference_p95": null,
+    "jpeg_p50": null,
+    "jpeg_p95": null,
+    "lock_wait_p50": null,
+    "lock_wait_p95": null,
+    "http_p50": null,
+    "http_p95": null,
+    "http_age_p50": null,
+    "image_decode_p50": null,
+    "debug": [
+      {
+        "renderFps": "25.02",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "173.0"
+      },
+      {
+        "renderFps": "25.00",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "25.7"
+      },
+      {
+        "renderFps": "25.00",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "51.5"
+      },
+      {
+        "renderFps": "24.97",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "34.2"
+      }
+    ],
+    "clients": {
+      "fps-0": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 25.010589160731495,
+          "dropped_frames": 0,
+          "timeline_error_ms": 191.20000000000203,
+          "delivery_fps": 0
+        }
+      ],
+      "fps-1": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 24.99445687448536,
+          "dropped_frames": 0,
+          "timeline_error_ms": 4.699999999999704,
+          "delivery_fps": 0
+        }
+      ],
+      "fps-2": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 25.021187295694876,
+          "dropped_frames": 0,
+          "timeline_error_ms": 19.600000000000506,
+          "delivery_fps": 0
+        }
+      ],
+      "fps-3": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 24.965772730929654,
+          "dropped_frames": 0,
+          "timeline_error_ms": 29.100000000003234,
+          "delivery_fps": 0
+        }
+      ]
+    },
+    "errors": [],
+    "native_decoders": 4
+  },
+  {
+    "run": "final-F",
+    "seconds": 20.506,
+    "render_fps": {
+      "Video FPS 0-0": 24.968,
+      "Video FPS 0-4": 24.968
+    },
+    "cpu": 10.85,
+    "process_cpu": 37.64,
+    "rss_mib": 1479.6,
+    "gpu_mean": 5.9,
+    "vram_peak_mib": 1389,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 25.05263157894737,
+        "source_sequence": 7487,
+        "frame_age_ms": 15.000000000327418
+      }
+    },
+    "ai_actual_fps": 0,
+    "inference_p50": null,
+    "inference_p95": null,
+    "jpeg_p50": null,
+    "jpeg_p95": null,
+    "lock_wait_p50": null,
+    "lock_wait_p95": null,
+    "http_p50": null,
+    "http_p95": null,
+    "http_age_p50": null,
+    "image_decode_p50": null,
+    "debug": [
+      {
+        "renderFps": "25.05",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "96.5"
+      },
+      {},
+      {},
+      {},
+      {
+        "renderFps": "25.05",
+        "frameAgeMs": "unmeasured",
+        "timelineErrorMs": "96.5"
+      }
+    ],
+    "clients": {
+      "fps-0": [
+        {
+          "transport": "native",
+          "skipped_frames": 0,
+          "render_fps": 25.02270204822924,
+          "dropped_frames": 0,
+          "timeline_error_ms": 92.19999999999828,
+          "delivery_fps": 0
+        }
+      ],
+      "fps-1": [],
+      "fps-2": [],
+      "fps-3": []
+    },
+    "errors": [
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft"
+    ],
+    "native_decoders": 1
+  },
+  {
+    "run": "final-fallback",
+    "seconds": 20.533700000000188,
+    "render_fps": {
+      "Video FPS 0-0": 24.107
+    },
+    "cpu": 11.62,
+    "process_cpu": 49.84,
+    "rss_mib": 1281.1,
+    "gpu_mean": 1.05,
+    "vram_peak_mib": 1497,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25,
+        "capture_fps": 24.9685270667246,
+        "source_sequence": 8761,
+        "frame_age_ms": 15.000000000327418
+      }
+    },
+    "ai_actual_fps": 0,
+    "inference_p50": null,
+    "inference_p95": null,
+    "jpeg_p50": 1.0876000005737296,
+    "jpeg_p95": 1.4777000005778973,
+    "lock_wait_p50": null,
+    "lock_wait_p95": null,
+    "http_p50": null,
+    "http_p95": null,
+    "http_age_p50": null,
+    "image_decode_p50": null,
+    "debug": [
+      {
+        "renderFps": "24.38",
+        "frameAgeMs": "63.6",
+        "timelineErrorMs": "0.0"
+      },
+      {},
+      {},
+      {}
+    ],
+    "clients": {
+      "fps-0": [
+        {
+          "transport": "jpeg-ws",
+          "skipped_frames": 14,
+          "render_fps": 24.311345964519308,
+          "frame_age_ms": 62.51416015625,
+          "decode_ms": 1.599999999627471,
+          "dropped_frames": 0,
+          "timeline_error_ms": 0,
+          "encode_ms": 1.6673000000082538,
+          "delivery_fps": 24.355877616747932
+        }
+      ],
+      "fps-1": [],
+      "fps-2": [],
+      "fps-3": []
+    },
+    "errors": [
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft"
+    ],
+    "native_decoders": 1
+  },
+  {
+    "run": "final-HEVC",
+    "seconds": 20.5365,
+    "render_fps": {
+      "Video FPS 0-0": 23.811
+    },
+    "cpu": 15.09,
+    "process_cpu": 94.25,
+    "rss_mib": 1453.2,
+    "gpu_mean": 1.1,
+    "vram_peak_mib": 1484,
+    "capture": {
+      "fps-0:analysis": {
+        "source_fps": 25.000662269199186,
+        "capture_fps": 24.973767051419628,
+        "source_sequence": 632,
+        "frame_age_ms": 16.000000000531145
+      }
+    },
+    "ai_actual_fps": 0,
+    "inference_p50": null,
+    "inference_p95": null,
+    "jpeg_p50": 1.2809999998353305,
+    "jpeg_p95": 2.0481999999901745,
+    "lock_wait_p50": null,
+    "lock_wait_p95": null,
+    "http_p50": null,
+    "http_p95": null,
+    "http_age_p50": null,
+    "image_decode_p50": null,
+    "debug": [
+      {
+        "renderFps": "23.70",
+        "frameAgeMs": "52.8",
+        "timelineErrorMs": "0.0"
+      },
+      {},
+      {},
+      {}
+    ],
+    "clients": {
+      "fps-1": [],
+      "fps-2": [],
+      "fps-3": [],
+      "fps-0": [
+        {
+          "transport": "jpeg-ws",
+          "skipped_frames": 30,
+          "render_fps": 23.69144899311253,
+          "frame_age_ms": 59.84033203125,
+          "decode_ms": 1.8999999994412065,
+          "dropped_frames": 0,
+          "timeline_error_ms": 0,
+          "encode_ms": 2.797199999804434,
+          "delivery_fps": 23.747232843630265
+        }
+      ]
+    },
+    "errors": [
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft",
+      "Camera \u0111\u00e3 t\u1eaft"
+    ],
+    "native_decoders": 1
+  }
+]

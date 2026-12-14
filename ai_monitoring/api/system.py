@@ -40,10 +40,14 @@ def system(request: Request, user=Depends(current_user)):
             "details": getattr(runtime.detector, "info", None),
             "last_inference_ms": round(getattr(runtime.detector, "last_ms", 0), 2),
         },
-        "cameras": {key: value for key, value in runtime.status.items() if allowed(user, key)},
-        "overlays": {key: value for key, value in runtime.overlay.items() if allowed(user, key)},
+        "cameras": {
+            key: {**value, "video": {**runtime.hub.statistics(key), **runtime.preview.statistics(key)}}
+            for key, value in list(runtime.status.items())
+            if allowed(user, key)
+        },
+        "overlays": {key: value for key, value in list(runtime.overlay.items()) if allowed(user, key)},
         "capabilities": {
-            "preview": "JPEG polling / CPU decode",
+            "preview": "Native H.264 MP4 + bounded JPEG WebSocket fallback / shared CPU capture",
             "recording": False,
             "clip": True,
             "telegram": True,

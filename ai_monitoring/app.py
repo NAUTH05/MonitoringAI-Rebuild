@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm.exc import StaleDataError
 
 from . import __version__
-from .api import auth, cameras, events, media, system, telegram
+from .api import auth, cameras, events, media, preview, system, telegram
 from .db import Database
 from .modules import ensure_module_configs
 from .runtime import Runtime
@@ -65,7 +65,15 @@ def create_app(settings=None):
             response.headers["Cache-Control"] = "no-store"
         return response
 
-    for router in (auth.router, cameras.router, events.router, system.router, media.router, telegram.router):
+    for router in (
+        auth.router,
+        cameras.router,
+        events.router,
+        system.router,
+        media.router,
+        telegram.router,
+        preview.router,
+    ):
         app.include_router(router)
 
     dist = Path(__file__).resolve().parents[1] / "web" / "dist"
@@ -77,7 +85,7 @@ def create_app(settings=None):
         if route.startswith("api/"):
             return JSONResponse(status_code=404, content={"detail": "Không tìm thấy API"})
         if (dist / "index.html").is_file():
-            return FileResponse(dist / "index.html")
+            return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
         return JSONResponse(status_code=503, content={"detail": "Chưa build web: cd web và npm run build"})
 
     return app

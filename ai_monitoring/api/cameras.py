@@ -126,7 +126,9 @@ def camera(camera_id: str, request: Request, user=Depends(current_user), db=Depe
 def edit_camera(camera_id: str, body: CameraInput, request: Request, user=Depends(current_user), db=Depends(session)):
     require_role(user, "admin")
     with request.app.state.runtime.lock:
-        return update_camera(camera_id, body, request, user, db)
+        result = update_camera(camera_id, body, request, user, db)
+    request.app.state.runtime.invalidate(camera_id)
+    return result
 
 
 def update_camera(camera_id, body, request, user, db):
@@ -151,13 +153,13 @@ def update_camera(camera_id, body, request, user, db):
     db.flush()
     audit(db, user, "camera_update", camera.id, version=camera.version)
     db.commit()
-    request.app.state.runtime.invalidate(camera_id)
     return camera_out(camera, request)
 
 
 @router.patch("/cameras/{camera_id}/enabled")
 def toggle(camera_id: str, body: CameraToggle, request: Request, user=Depends(current_user), db=Depends(session)):
     require_role(user, "admin")
+    changed = False
     with request.app.state.runtime.lock:
         camera = find_camera(db, user, camera_id)
         if camera.version != body.expected_version:
@@ -167,8 +169,10 @@ def toggle(camera_id: str, body: CameraToggle, request: Request, user=Depends(cu
             camera.version += 1
             audit(db, user, "camera_enable" if body.enabled else "camera_disable", camera.id)
             db.commit()
-            request.app.state.runtime.invalidate(camera_id)
-        return camera_out(camera, request)
+            changed = True
+    if changed:
+        request.app.state.runtime.invalidate(camera_id)
+    return camera_out(camera, request)
 
 
 @router.delete("/cameras/{camera_id}")
@@ -189,7 +193,7 @@ def remove(
         db.delete(camera)
         audit(db, user, "camera_delete", camera_id, name=camera.name, history_preserved=True)
         db.commit()
-        request.app.state.runtime.invalidate(camera_id)
+    request.app.state.runtime.invalidate(camera_id)
     return {"ok": True, "history_preserved": True}
 
 
@@ -309,11 +313,10 @@ def history(camera_id: str, user=Depends(current_user), db=Depends(session)):
 
 @router.get("/cameras/{camera_id}/snapshot")
 def snapshot(camera_id: str, request: Request, user=Depends(current_user), db=Depends(session)):
-    with request.app.state.runtime.lock:
-        return snapshot_locked(camera_id, request, user, db)
+    return snapshot_frame(camera_id, request, user, db)
 
 
-def snapshot_locked(camera_id, request, user, db):
+def snapshot_frame(camera_id, request, user, db):
     camera = find_camera(db, user, camera_id)
     if not camera.enabled:
         raise HTTPException(409, "Camera đã tắt")
@@ -328,18 +331,22 @@ def snapshot_locked(camera_id, request, user, db):
     return Response(
         jpeg(frame),
         media_type="image/jpeg",
-        headers={"Cache-Control": "no-store", "X-Frame-Timestamp": str(frame.timestamp)},
+        headers={
+            "Cache-Control": "no-store",
+            "X-Frame-Timestamp": str(frame.timestamp),
+            "X-Frame-Sequence": str(frame.sequence),
+            "X-Frame-Generation": str(frame.generation),
+        },
     )
 
 
 @router.post("/cameras/{camera_id}/probe")
 def probe(camera_id: str, request: Request, user=Depends(current_user), db=Depends(session)):
     require_role(user, "admin")
-    with request.app.state.runtime.lock:
-        return probe_locked(camera_id, request, user, db)
+    return probe_source(camera_id, request, user, db)
 
 
-def probe_locked(camera_id, request, user, db):
+def probe_source(camera_id, request, user, db):
     camera = find_camera(db, user, camera_id)
     if not camera.enabled:
         raise HTTPException(409, "Camera đã tắt")

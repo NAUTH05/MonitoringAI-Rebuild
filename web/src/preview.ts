@@ -1,0 +1,372 @@
+import { api, objectLabels } from "./api";
+import type { System, Zone } from "./types";
+
+export type Overlay = System["overlays"][string];
+export interface PreviewFrame {
+  timestamp: number;
+  sequence: number;
+  generation: number;
+  source_id: string;
+  position: number | null;
+  overlay?: Overlay;
+  error?: string;
+  encode_ms?: number;
+  capture?: { source_fps?: number; capture_fps?: number };
+  playback?: {
+    state: string;
+    position: number;
+    duration: number;
+    generation: number;
+    source_id: string;
+  };
+}
+export interface PreviewStats {
+  render_fps: number;
+  frame_age_ms: number | null;
+  decode_ms: number | null;
+  dropped_frames: number;
+  timeline_error_ms: number;
+}
+type Listener = (
+  image: CanvasImageSource | null,
+  frame: PreviewFrame | null,
+  stats: PreviewStats,
+  error: string,
+) => void;
+
+export function validOverlay(
+  frame: PreviewFrame,
+  position: number | null,
+  now = Date.now() / 1000,
+) {
+  const m = frame.overlay;
+  if (
+    !m ||
+    m.source_id !== frame.source_id ||
+    m.generation !== frame.generation
+  )
+    return false;
+  const age =
+    position != null && m.position != null
+      ? position - m.position
+      : frame.timestamp - m.timestamp;
+  return age >= -0.08 && age <= 0.8 && now - m.timestamp <= 1.2;
+}
+
+export function drawOverlay(
+  canvas: HTMLCanvasElement,
+  frame: PreviewFrame,
+  position: number | null,
+  show: boolean,
+  zones: Zone[] = [],
+) {
+  const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!show) return;
+  ctx.lineWidth = 2;
+  ctx.font = "14px sans-serif";
+  for (const zone of zones) {
+    if (!zone.points.length) continue;
+    ctx.beginPath();
+    zone.points.forEach(([x, y], i) => {
+      if (i) ctx.lineTo(x * canvas.width, y * canvas.height);
+      else ctx.moveTo(x * canvas.width, y * canvas.height);
+    });
+    if (zone.kind !== "line") ctx.closePath();
+    ctx.strokeStyle = "#f5c56b";
+    ctx.stroke();
+    ctx.fillStyle = "#f5c56b";
+    ctx.fillText(
+      zone.name,
+      zone.points[0][0] * canvas.width,
+      Math.max(18, zone.points[0][1] * canvas.height - 7),
+    );
+  }
+  if (!validOverlay(frame, position)) return;
+  for (const track of frame.overlay!.tracks) {
+    const [x1, y1, x2, y2] = track.box;
+    ctx.strokeStyle = "#7cddcc";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(
+      x1 * canvas.width,
+      y1 * canvas.height,
+      (x2 - x1) * canvas.width,
+      (y2 - y1) * canvas.height,
+    );
+    ctx.fillStyle = "#b7f3e6";
+    ctx.font = "14px sans-serif";
+    ctx.fillText(
+      (objectLabels[track.label] || track.label) +
+        " " +
+        Math.round((track.confidence || 0) * 100) +
+        "% " +
+        (track.plate || track.id.slice(-4)) +
+        (track.attributes?.relation === "rider_candidate"
+          ? " · Có thể trên xe"
+          : ""),
+      x1 * canvas.width,
+      Math.max(18, y1 * canvas.height - 7),
+    );
+    if (frame.overlay!.events?.some((event) => event.track_id === track.id)) {
+      ctx.fillStyle = "#ff8b84";
+      ctx.fillText(
+        "● Sự kiện",
+        x1 * canvas.width,
+        Math.min(canvas.height - 5, y2 * canvas.height + 18),
+      );
+    }
+  }
+}
+
+// One connection and one browser decoder per camera, even in grid + focus.
+const players = new Map<string, SharedPreview>();
+export function subscribePreview(
+  id: string,
+  version: number,
+  listener: Listener,
+  focus: boolean,
+) {
+  const key = id + ":" + version;
+  let player = players.get(key);
+  if (!player) {
+    player = new SharedPreview(id);
+    players.set(key, player);
+  }
+  player.listeners.set(listener, focus);
+  if (focus && !player.focus) {
+    player.setFocus(true);
+  }
+  return () => {
+    player!.listeners.delete(listener);
+    if (!player!.listeners.size) {
+      player!.close();
+      players.delete(key);
+    } else {
+      const focused = [...player!.listeners.values()].some(Boolean);
+      player!.setFocus(focused);
+    }
+  };
+}
+
+class SharedPreview {
+  listeners = new Map<Listener, boolean>();
+  socket?: WebSocket;
+  focus = false;
+  private video = document.createElement("video");
+  private stopped = false;
+  private native = false;
+  private frame: PreviewFrame | null = null;
+  private generation = "";
+  private arrivals: number[] = [];
+  private lastMediaTime = -1;
+  private lastReceipt = 0;
+  private decodeMs = 0;
+  private frameAge = 0;
+  private timelineError = 0;
+  private timer = 0;
+  private callback = 0;
+  private controller = new AbortController();
+  private watchdog = 0;
+  setFocus(focus: boolean) {
+    if (focus === this.focus) return;
+    this.focus = focus;
+    if (!this.native) this.socket?.close(1000, "quality");
+  }
+  constructor(private id: string) {
+    this.video.muted = true;
+    this.video.playsInline = true;
+    // A single browser-native decoder feeds all subscribed canvases.
+    this.video.style.cssText =
+      "position:fixed;left:-10000px;width:2px;height:2px;pointer-events:none";
+    this.video.setAttribute("aria-hidden", "true");
+    document.body.appendChild(this.video);
+    this.video.onerror = () => this.fallback();
+    this.watchdog = window.setInterval(() => {
+      if (this.frame) this.notify(null, ""); // Also clears overlays while paused.
+      if (
+        this.native &&
+        this.frame?.playback?.state === "playing" &&
+        performance.now() - this.lastReceipt > 2000
+      ) {
+        this.video.pause();
+        this.notify(null, "Mất đồng bộ nguồn video");
+      }
+    }, 250);
+    void this.start();
+  }
+  private stats(): PreviewStats {
+    const now = performance.now();
+    this.arrivals = this.arrivals.filter((t) => now - t <= 5000);
+    return {
+      render_fps:
+        this.arrivals.length > 1 &&
+        now - this.arrivals[this.arrivals.length - 1] < 1000
+          ? ((this.arrivals.length - 1) * 1000) /
+            (this.arrivals[this.arrivals.length - 1] - this.arrivals[0])
+          : 0,
+      frame_age_ms: this.native ? null : this.frameAge,
+      decode_ms: this.native ? null : this.decodeMs,
+      dropped_frames: this.native
+        ? this.video.getVideoPlaybackQuality().droppedVideoFrames
+        : 0,
+      timeline_error_ms: this.timelineError,
+    };
+  }
+  private notify(image: CanvasImageSource | null, error: string) {
+    const stats = this.stats();
+    const frame = this.frame && {
+      ...this.frame,
+      position: this.native ? this.lastMediaTime : this.frame.position,
+    };
+    this.listeners.forEach((_, fn) => fn(image, frame, stats, error));
+  }
+  private async start() {
+    try {
+      const hint = await api<{ transport: string; media_url: string }>(
+        "/cameras/" + this.id + "/preview",
+        { signal: this.controller.signal },
+      );
+      if (this.stopped) return;
+      this.native =
+        hint.transport === "native" &&
+        typeof this.video.requestVideoFrameCallback === "function";
+      if (this.native) {
+        this.video.cancelVideoFrameCallback(this.callback);
+        this.generation = "";
+        this.lastMediaTime = -1;
+        this.video.src = hint.media_url;
+        const tick: VideoFrameRequestCallback = (_, m) => {
+          if (this.stopped || !this.native) return;
+          if (m.mediaTime !== this.lastMediaTime) {
+            this.lastMediaTime = m.mediaTime;
+            this.arrivals.push(performance.now());
+            this.notify(this.video, "");
+          }
+          this.callback = this.video.requestVideoFrameCallback(tick);
+        };
+        this.callback = this.video.requestVideoFrameCallback(tick);
+      }
+      this.connect();
+    } catch (e) {
+      if (!this.stopped) {
+        this.notify(null, (e as Error).message);
+        this.timer = window.setTimeout(() => void this.start(), 2000);
+      }
+    }
+  }
+  private fallback() {
+    if (!this.native || this.stopped) return;
+    this.native = false;
+    this.video.pause();
+    this.video.removeAttribute("src");
+    this.video.load();
+    this.video.cancelVideoFrameCallback?.(this.callback);
+    this.socket?.close();
+  }
+  private sync(frame: PreviewFrame) {
+    this.frame = frame;
+    this.lastReceipt = performance.now();
+    const p = frame.playback;
+    if (!this.native || !p || this.video.readyState < 1) return;
+    const generation = p.source_id + ":" + p.generation;
+    // No browser writes the shared playback state. Only explicit controls do.
+    const error = p.position - this.video.currentTime;
+    this.timelineError = Math.abs(error) * 1000;
+    if (generation !== this.generation || Math.abs(error) > 0.25) {
+      this.video.currentTime = p.position;
+      this.generation = generation;
+    }
+    if (p.state === "playing") void this.video.play().catch(() => {});
+    else this.video.pause();
+  }
+  private connect() {
+    if (this.stopped) return;
+    const socket = (this.socket = new WebSocket(
+      (location.protocol === "https:" ? "wss://" : "ws://") +
+        location.host +
+        "/api/cameras/" +
+        this.id +
+        "/stream?mode=" +
+        (this.native ? "native" : "jpeg") +
+        "&quality=" +
+        (this.focus ? "focus" : "grid"),
+    ));
+    socket.binaryType = "arraybuffer";
+    const ack = () => {
+      if (socket.readyState === WebSocket.OPEN)
+        socket.send(JSON.stringify(this.stats()));
+    };
+    socket.onopen = ack;
+    socket.onmessage = async (event) => {
+      try {
+        if (typeof event.data === "string") {
+          const frame = JSON.parse(event.data) as PreviewFrame;
+          if (frame.error) {
+            this.notify(null, frame.error);
+            if (this.native) this.video.pause();
+          } else {
+            this.sync(frame);
+            this.notify(null, "");
+          }
+          ack();
+          return;
+        }
+        const bytes = event.data as ArrayBuffer;
+        const length = new DataView(bytes).getUint32(0);
+        const frame = JSON.parse(
+          new TextDecoder().decode(bytes.slice(4, 4 + length)),
+        ) as PreviewFrame;
+        const start = performance.now();
+        const image = await createImageBitmap(
+          new Blob([bytes.slice(4 + length)], { type: "image/jpeg" }),
+        );
+        this.decodeMs = performance.now() - start;
+        if (this.stopped || this.socket !== socket) {
+          image.close();
+          return;
+        }
+        this.sync(frame);
+        requestAnimationFrame(() => {
+          if (!this.stopped && this.socket === socket) {
+            this.arrivals.push(performance.now());
+            this.frameAge = Math.max(0, Date.now() - frame.timestamp * 1000);
+            this.notify(image, "");
+            ack();
+          }
+          image.close();
+        });
+      } catch {
+        this.notify(null, "Không giải mã được preview");
+        socket.close();
+      }
+    };
+    socket.onclose = (event) => {
+      if (this.stopped || this.socket !== socket) return;
+      this.video.pause();
+      if (event.code === 1008) {
+        // Drop previously buffered media on permission/enable/config changes.
+        this.video.removeAttribute("src");
+        this.video.load();
+        this.frame = null;
+        this.notify(null, "Nguồn hoặc quyền truy cập đã thay đổi");
+        this.timer = window.setTimeout(() => void this.start(), 1000);
+      } else
+        this.timer = window.setTimeout(
+          () => this.connect(),
+          event.reason === "quality" ? 0 : 1000,
+        );
+    };
+  }
+  close() {
+    this.stopped = true;
+    this.controller.abort();
+    clearTimeout(this.timer);
+    clearInterval(this.watchdog);
+    this.socket?.close();
+    this.video.cancelVideoFrameCallback?.(this.callback);
+    this.video.pause();
+    this.video.removeAttribute("src");
+    this.video.load();
+    this.video.remove();
+  }
+}

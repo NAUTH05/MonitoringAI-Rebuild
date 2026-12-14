@@ -21,6 +21,21 @@ export interface ModuleState {
   error: string;
 }
 export interface CameraState {
+  video?: {
+    source_fps?: number;
+    capture_fps?: number;
+    frame_age_ms?: number;
+    clients: {
+      transport: string;
+      delivery_fps: number;
+      render_fps?: number;
+      dropped_frames?: number;
+      skipped_frames?: number;
+      frame_age_ms?: number;
+      encode_ms?: number;
+      timeline_error_ms?: number;
+    }[];
+  };
   cadence?: {
     source_fps: number | null;
     capture_fps: number | null;
@@ -140,7 +155,17 @@ export interface System {
     string,
     {
       timestamp: number;
+      sequence: number;
+      generation: number;
+      source_id: string;
+      position: number | null;
       simulated: boolean;
+      events?: {
+        id: string;
+        track_id: string;
+        module: string;
+        zone_id: string;
+      }[];
       tracks: {
         id: string;
         label: string;

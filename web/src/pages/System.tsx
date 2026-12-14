@@ -118,13 +118,13 @@ export default function SystemPage() {
           </div>
           <div className="report-notes">
             <p>
-              Đã có: nguồn RTSP dùng chung, preview ảnh cập nhật, quy tắc
-              module, ảnh và clip sự kiện, Telegram, video file, xác minh, CSV
-              và dữ liệu thử tách biệt.
+              Đã có: nguồn RTSP dùng chung, video MP4 native và preview đẩy dùng
+              chung, quy tắc module, ảnh và clip sự kiện, Telegram, video file,
+              xác minh, CSV và dữ liệu thử tách biệt.
             </p>
             <p>
-              Chưa có: video WebRTC/HLS, ghi 24/7, retention tự động và chứng
-              nhận tải dài ngày.
+              Chưa có: RTSP H.264 passthrough/WebRTC, ghi 24/7, retention tự
+              động và chứng nhận tải dài ngày.
             </p>
             <p>
               Metadata dùng SQLite local mặc định; PostgreSQL có thể cấu hình
@@ -148,6 +148,7 @@ export default function SystemPage() {
                 <th>Module áp dụng</th>
                 <th>Chẩn đoán</th>
                 <th>FPS nguồn / thu / AI</th>
+                <th>Stream / render FPS · drop · tuổi khung</th>
               </tr>
             </thead>
             <tbody>
@@ -170,8 +171,8 @@ export default function SystemPage() {
                   <td>{c.error || "—"}</td>
                   <td>
                     {[
-                      c.cadence?.source_fps,
-                      c.cadence?.capture_fps,
+                      c.video?.source_fps,
+                      c.video?.capture_fps,
                       c.cadence?.ai_fps,
                     ]
                       .map((v) => (v == null ? "—" : v.toFixed(2)))
@@ -182,6 +183,24 @@ export default function SystemPage() {
                         ? "Theo nguồn"
                         : "Có giới hạn"}
                     </small>
+                  </td>
+                  <td>
+                    {c.video?.clients.map((client, i) => (
+                      <div key={i}>
+                        {client.transport === "native"
+                          ? "Native · delivery: —"
+                          : `Delivery: ${client.delivery_fps.toFixed(1)}`}{" "}
+                        · render: {client.render_fps?.toFixed(1) ?? "—"}
+                        <small>
+                          Drop trình duyệt: {client.dropped_frames ?? "—"} · bỏ
+                          qua delivery: {client.skipped_frames ?? 0} ·{" "}
+                          {client.transport === "native"
+                            ? `lệch timeline: ${client.timeline_error_ms?.toFixed(0) ?? "—"}`
+                            : `tuổi khung: ${client.frame_age_ms?.toFixed(0) ?? "—"}`}{" "}
+                          ms
+                        </small>
+                      </div>
+                    ))}
                   </td>
                 </tr>
               ))}

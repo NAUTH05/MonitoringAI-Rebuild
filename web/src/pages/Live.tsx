@@ -46,6 +46,7 @@ export default function Live() {
     () => cameraPage(cameras, order, query, Number(sp.get("page")), size),
     [cameras, order, query, sp, size],
   );
+  const focusedCamera = cameras.find((camera) => camera.id === focus?.id);
   useEffect(() => {
     if (!focus) return;
     let stop = false;
@@ -94,6 +95,14 @@ export default function Live() {
         )}
       </div>
       <ErrorBox message={error} />
+      {system &&
+        shown.filter((c) => c.enabled && c.source_kind !== "demo").length >
+          system.capture_limit && (
+          <div className="notice">
+            Bố cục vượt ngân sách {system.capture_limit} nguồn giải mã đồng
+            thời. Một số camera sẽ chờ; giảm số nguồn đang bật để xem ổn định.
+          </div>
+        )}
       <div className="stats">
         <div>
           <span>
@@ -300,10 +309,10 @@ export default function Live() {
           </div>
         </div>
       </section>
-      {focus && (
-        <Modal title={focus.name} onClose={() => setFocus(null)} wide>
+      {focusedCamera && (
+        <Modal title={focusedCamera.name} onClose={() => setFocus(null)} wide>
           <div className="focus-layout">
-            <Video camera={focus} system={system} />
+            <Video camera={focusedCamera} system={system} />
             <section>
               <h3>Sự kiện của camera</h3>
               {recent.length ? (
@@ -327,9 +336,9 @@ export default function Live() {
                 className="button"
                 to={
                   "/events?camera_id=" +
-                  focus.id +
+                  focusedCamera.id +
                   "&is_test=" +
-                  (focus.source_kind !== "rtsp")
+                  (focusedCamera.source_kind !== "rtsp")
                 }
               >
                 Mở lịch sử

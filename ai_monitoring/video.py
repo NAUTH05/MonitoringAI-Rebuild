@@ -7,6 +7,7 @@ os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
 import math
 import threading
 import time
+import uuid
 from collections import deque
 from dataclasses import dataclass
 
@@ -26,6 +27,7 @@ class Frame:
     generation: int = 0
     capture_monotonic: float = 0
     source_frame_index: int | None = None
+    source_id: str = ""
 
 
 class Source:
@@ -36,6 +38,7 @@ class Source:
         self.ended = False
         self.restart = threading.Event()
         self.generation = 0
+        self.source_id = uuid.uuid4().hex
         self.duration = 0
         self.source_fps = None
         self.arrivals = deque(maxlen=120)
@@ -80,7 +83,8 @@ class Source:
             if not cap.isOpened():
                 self.error = "Không mở được file video; kiểm tra file còn tồn tại và codec"
                 return
-            fps = cap.get(cv2.CAP_PROP_FPS) or 25
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            fps = fps if math.isfinite(fps) and fps > 0 else 25
             self.source_fps = fps
             self.duration = cap.get(cv2.CAP_PROP_FRAME_COUNT) / fps
             sequence, anchor, last_pts = 0, time.monotonic(), -1.0
@@ -116,6 +120,11 @@ class Source:
                     break
                 if self.restart.is_set():
                     continue
+                if self.paused:
+                    # Do not publish an in-flight frame after a pause acknowledgement.
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, index)
+                    sequence -= 1
+                    continue
                 self.publish(Frame(image, time.time(), sequence, pts, self.generation, source_frame_index=index))
                 last_pts = pts
                 self.error = ""
@@ -124,17 +133,22 @@ class Source:
 
     def publish(self, frame):
         frame.capture_monotonic = time.monotonic()
+        frame.source_id = self.source_id
         self.arrivals.append(frame.capture_monotonic)
         self.frame = frame
 
     def statistics(self):
-        arrivals = tuple(self.arrivals)
+        now = time.monotonic()
+        arrivals = tuple(t for t in tuple(self.arrivals) if now - t <= 5)
         return {
             "source_fps": self.source_fps,
             "capture_fps": (len(arrivals) - 1) / (arrivals[-1] - arrivals[0])
-            if len(arrivals) > 1 and arrivals[-1] > arrivals[0]
+            if len(arrivals) > 1 and arrivals[-1] > arrivals[0] and now - arrivals[-1] < 1
+            else 0.0
+            if self.frame
             else None,
             "source_sequence": self.frame.sequence if self.frame else 0,
+            "frame_age_ms": max(0, (now - self.frame.capture_monotonic) * 1000) if self.frame else None,
         }
 
     def playback(self):
@@ -144,6 +158,8 @@ class Source:
             "duration": self.duration,
             "loop": self.loop,
             "generation": self.generation,
+            "source_id": self.source_id,
+            "sampled_at": time.time(),
         }
 
 
@@ -152,6 +168,15 @@ class VideoHub:
         self.limit = limit
         self.sources = {}
         self.lock = threading.Lock()
+
+    def reap(self):
+        # The AI worker also reaps when every module/viewer is inactive.
+        with self.lock:
+            for key, source in list(self.sources.items()):
+                if source.stop.is_set() or time.monotonic() - source.last_used > 20:
+                    source.stop.set()
+                    if not source.thread.is_alive():
+                        self.sources.pop(key)
 
     def get(self, key, url, kind="rtsp", loop=False):
         with self.lock:
@@ -162,7 +187,6 @@ class VideoHub:
                     or (old_key == key and source.url != url)
                 ):
                     source.stop.set()
-                    source.thread.join(timeout=5)
                     if not source.thread.is_alive():
                         del self.sources[old_key]
             if key not in self.sources:
@@ -199,13 +223,15 @@ class VideoHub:
 
     def invalidate(self, camera_id):
         with self.lock:
-            for key in list(self.sources):
-                if key.startswith(camera_id + ":"):
-                    source = self.sources[key]
-                    source.stop.set()
-                    source.thread.join(timeout=5)
-                    if not source.thread.is_alive():
-                        self.sources.pop(key)
+            sources = [(key, source) for key, source in self.sources.items() if key.startswith(camera_id + ":")]
+            for _, source in sources:
+                source.stop.set()
+        # Network shutdown may take seconds; other cameras must still access the hub.
+        for key, source in sources:
+            source.thread.join(timeout=5)
+            with self.lock:
+                if not source.thread.is_alive() and self.sources.get(key) is source:
+                    self.sources.pop(key)
 
     def close(self):
         with self.lock:

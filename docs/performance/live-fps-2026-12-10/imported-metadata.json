@@ -1,0 +1,16 @@
+{
+    "streams": [
+        {
+            "codec_name": "hevc",
+            "width": 2560,
+            "height": 1440,
+            "r_frame_rate": "25/1",
+            "avg_frame_rate": "943750/37749",
+            "duration": "301.992000"
+        }
+    ],
+    "format": {
+        "duration": "301.992000",
+        "size": "135225503"
+    }
+}

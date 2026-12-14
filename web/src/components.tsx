@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CameraOff, Expand, LoaderCircle, X } from "lucide-react";
+import { CameraOff, Expand, X } from "lucide-react";
 import {
   api,
   moduleLabels,
@@ -11,6 +11,7 @@ import {
 import { useApp } from "./App";
 import { useResource } from "./hooks";
 import type { Camera, CameraEvent, System } from "./types";
+import { PreviewSurface } from "./PreviewSurface";
 
 export function Empty({
   title,
@@ -82,7 +83,6 @@ export function Modal({
 
 export function Video({
   camera,
-  system,
   showBoxes = true,
   onFocus,
 }: {
@@ -91,116 +91,11 @@ export function Video({
   showBoxes?: boolean;
   onFocus?: () => void;
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null),
-    [error, setError] = useState(""),
-    [last, setLast] = useState<number>();
-  const metadata = useRef(system?.overlays[camera.id]);
-  metadata.current = system?.overlays[camera.id];
-  useEffect(() => {
-    let stop = false,
-      timer: number,
-      url = "";
-    const controller = new AbortController();
-    if (!camera.enabled) {
-      setLast(undefined);
-      setError("Camera đã tắt");
-      return () => controller.abort();
-    }
-    const load = async () => {
-      try {
-        const response = await fetch(
-          "/api/cameras/" + camera.id + "/snapshot",
-          { signal: controller.signal },
-        );
-        if (!response.ok) {
-          const e = await response.json();
-          throw new Error(e.detail || "Không tải được ảnh");
-        }
-        const timestamp = Number(response.headers.get("X-Frame-Timestamp"));
-        const blob = await response.blob();
-        if (stop) return;
-        url = URL.createObjectURL(blob);
-        const image = new Image();
-        image.src = url;
-        await image.decode();
-        if (stop) return;
-        const c = canvas.current;
-        if (c) {
-          c.width = image.width;
-          c.height = image.height;
-          const ctx = c.getContext("2d")!;
-          ctx.drawImage(image, 0, 0);
-          const m = metadata.current;
-          if (
-            showBoxes &&
-            m &&
-            Math.abs(timestamp - m.timestamp) < 2 &&
-            Date.now() / 1000 - m.timestamp < 3
-          ) {
-            for (const track of m.tracks) {
-              const [x1, y1, x2, y2] = track.box;
-              ctx.strokeStyle = "#7cddcc";
-              ctx.lineWidth = 2;
-              ctx.strokeRect(
-                x1 * c.width,
-                y1 * c.height,
-                (x2 - x1) * c.width,
-                (y2 - y1) * c.height,
-              );
-              ctx.fillStyle = "#b7f3e6";
-              ctx.font = "14px sans-serif";
-              ctx.fillText(
-                (objectLabels[track.label] || track.label) +
-                  " " +
-                  (track.confidence
-                    ? Math.round(track.confidence * 100) + "%"
-                    : "") +
-                  (track.attributes?.relation === "rider_candidate"
-                    ? " · Có thể trên xe"
-                    : "") +
-                  " " +
-                  (track.plate || track.id.slice(-4)),
-                x1 * c.width,
-                Math.max(18, y1 * c.height - 7),
-              );
-            }
-          }
-        }
-        setError("");
-        setLast(timestamp);
-      } catch (e) {
-        if (!stop) setError((e as Error).message);
-      } finally {
-        if (url) {
-          URL.revokeObjectURL(url);
-          url = "";
-        }
-        if (!stop) timer = window.setTimeout(load, 750);
-      }
-    };
-    void load();
-    return () => {
-      stop = true;
-      controller.abort();
-      clearTimeout(timer);
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [camera.id, camera.version, camera.enabled, showBoxes]);
   return (
     <div className="video">
-      <canvas ref={canvas} aria-label={"Video " + camera.name} />
-      {(!last || error) && (
-        <div className="video-cover">
-          {error ? (
-            <CameraOff size={28} />
-          ) : (
-            <LoaderCircle className="spin" size={28} />
-          )}
-          <span>{error || "Đang lấy khung hình…"}</span>
-        </div>
-      )}
+      <PreviewSurface camera={camera} showBoxes={showBoxes} focus={!onFocus} />
       <div className="video-top">
-        <span className={"live-dot " + (error ? "off" : "")} />
+        <span className={"live-dot " + (!camera.enabled ? "off" : "")} />
         {camera.name}
         {camera.source_kind === "demo" && (
           <Badge tone="warning">MÔ PHỎNG</Badge>
@@ -215,16 +110,6 @@ export function Video({
             <Expand size={16} />
           </button>
         )}
-      </div>
-      <div className="video-bottom">
-        <span>
-          {camera.source_kind === "file"
-            ? "Video file · JPEG preview"
-            : "Ảnh cập nhật · JPEG preview"}
-        </span>
-        <span>
-          {last ? new Date(last * 1000).toLocaleTimeString("vi-VN") : "—"}
-        </span>
       </div>
       {camera.source_kind === "file" && <PlaybackControls camera={camera} />}
     </div>

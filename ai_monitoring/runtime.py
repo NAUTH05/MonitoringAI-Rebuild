@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 
 from sqlalchemy import select, update
 
@@ -15,6 +16,7 @@ from .evidence import ClipRecorder
 from .inference import CentroidTracker, OnnxDetectors, PlateReader, YoloOnnx, associate_riders
 from .media import capture_args
 from .modules import REGISTRY
+from .preview import PreviewMetrics
 from .services import event_query
 from .telegram import TelegramDispatcher, enqueue
 from .video import VideoHub, demo_frame, jpeg
@@ -31,7 +33,9 @@ class Runtime:
     def __init__(self, db, settings, vault):
         self.db, self.settings, self.vault = db, settings, vault
         self.hub = VideoHub(settings.capture_limit)
+        self.preview = PreviewMetrics()
         self.lock = threading.RLock()
+        self.worker_lock = threading.Lock()
         self.clips = ClipRecorder(db, settings.data_dir / "evidence")
         self.telegram = TelegramDispatcher(db, vault, settings.data_dir / "evidence")
         self.rules = RuleEngine()
@@ -105,14 +109,43 @@ class Runtime:
             self.stop.wait(0 if self.did_work else 0.01)
 
     def tick(self):
-        with self.lock:
+        with self.worker_lock, self.lock:
             self.did_work = False
+            self.hub.reap()
             self._tick()
             self.clips.flush()
 
+    @contextmanager
+    def outside_lock(self):
+        """Only the serialized worker calls this while owning the runtime lock once."""
+        self.lock.release()
+        try:
+            yield
+        finally:
+            self.lock.acquire()
+
+    def current(self, camera, configs, frame):
+        with self.db.session() as session:
+            saved = session.get(Camera, camera.id)
+            if not saved or not saved.enabled or saved.version != camera.version:
+                return False
+            for config in configs:
+                saved_config = session.get(ModuleConfig, (camera.id, config.module))
+                if not saved_config or saved_config.version != config.version:
+                    return False
+        playback = self.hub.playback(camera.id) if camera.source_kind == "file" else None
+        return not playback or (
+            playback["state"] != "paused"
+            and playback.get("generation") == frame.generation
+            and playback.get("source_id") == frame.source_id
+        )
+
     def invalidate(self, camera_id):
         with self.lock:
-            self.hub.invalidate(camera_id)
+            with self.hub.lock:
+                for key, source in self.hub.sources.items():
+                    if key.startswith(camera_id + ":"):
+                        source.stop.set()
             self.rules.clear_camera(camera_id)
             self.finish_events(camera_id, time.time())
             for store in (self.status, self.overlay, self.signatures, self.trackers, self.last_frame, self.next_at):
@@ -120,6 +153,7 @@ class Runtime:
             self.clips.flush(camera_id=camera_id)
             self.cadence.pop(camera_id, None)
             self.bench.close_camera(camera_id)
+        self.hub.invalidate(camera_id)
 
     def _tick(self):
         with self.db.session() as session:
@@ -145,7 +179,8 @@ class Runtime:
             for config in configs:
                 error = ""
                 if camera.enabled and camera.source_kind != "demo" and config.enabled:
-                    self.load_models(needs_ocr=config.module == "lpr")
+                    with self.outside_lock():
+                        self.load_models(needs_ocr=config.module == "lpr")
                     if self.detector is None:
                         error = self.model_error
                     elif config.module == "lpr" and self.plates is None:
@@ -186,16 +221,29 @@ class Runtime:
             self.next_at[camera.id] = monotonic + 1 / camera.fps if camera.fps > 0 else monotonic
             active = [m for m in configs if camera.enabled and m.enabled and states[m.module]["state"] == "applied"]
             if not active:
+                self.cadence.pop(camera.id, None)
+                self.status[camera.id].pop("cadence", None)
+                captured = self.hub.statistics(camera.id)
                 self.status[camera.id].update(
                     source="disabled"
                     if not camera.enabled
                     else "simulated"
                     if camera.source_kind == "demo"
+                    else "online"
+                    if captured.get("frame_age_ms") is not None and captured["frame_age_ms"] < 10000
                     else "idle",
+                    last_frame_at=now - captured["frame_age_ms"] / 1000
+                    if captured.get("frame_age_ms") is not None
+                    else None,
                     error="",
                 )
                 if not camera.enabled:
-                    self.hub.invalidate(camera.id)
+                    # API invalidation joins outside the runtime lock; this path
+                    # also handles direct DB changes without a blocking join.
+                    with self.hub.lock:
+                        for key, source in self.hub.sources.items():
+                            if key.startswith(camera.id + ":"):
+                                source.stop.set()
                 self.rules.clear_camera(camera.id)
                 self.overlay.pop(camera.id, None)
                 self.finish_events(camera.id, now)
@@ -237,14 +285,17 @@ class Runtime:
                     continue
                 self.last_frame[camera.id] = frame_key
                 try:
-                    detections = (
-                        self.detector.detect(
-                            frame.image,
-                            set().union(*(REGISTRY[m.module].required_labels(m.params) for m in active)),
+                    with self.outside_lock():
+                        detections = (
+                            self.detector.detect(
+                                frame.image,
+                                set().union(*(REGISTRY[m.module].required_labels(m.params) for m in active)),
+                            )
+                            if isinstance(self.detector, OnnxDetectors)
+                            else self.detector.detect(frame.image)
                         )
-                        if isinstance(self.detector, OnnxDetectors)
-                        else self.detector.detect(frame.image)
-                    )
+                    if not self.current(camera, active, frame):
+                        continue
                     tracks = self.trackers.setdefault(camera.id, CentroidTracker()).update(detections, frame.timestamp)
                     associate_riders(tracks)
                     if any(m.module == "lpr" for m in active):
@@ -252,7 +303,10 @@ class Runtime:
                         vehicles = [t for t in tracks if t.label in {"car", "motorcycle", "truck", "bus"}]
                         if vehicles and self.plates:
                             vehicle = vehicles[frame.sequence % len(vehicles)]
-                            vehicle.plate = self.plates.read(frame.image, vehicle)
+                            with self.outside_lock():
+                                vehicle.plate = self.plates.read(frame.image, vehicle)
+                            if not self.current(camera, active, frame):
+                                continue
                 except Exception as error:
                     self.status[camera.id].update(source="online", error="Suy luận lỗi: " + type(error).__name__)
                     self.overlay.pop(camera.id, None)
@@ -273,6 +327,8 @@ class Runtime:
             cadence["last_sequence"], cadence["generation"] = frame.sequence, frame.generation
             cadence["times"].append(started_mono)
             times = cadence["times"]
+            while times and started_mono - times[0] > 5:
+                times.popleft()
             measured = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 and times[-1] > times[0] else None
             source_stats = self.hub.statistics(camera.id)
             timing = {
@@ -290,6 +346,10 @@ class Runtime:
             )
             self.overlay[camera.id] = {
                 "timestamp": frame.timestamp,
+                "sequence": frame.sequence,
+                "generation": frame.generation,
+                "source_id": frame.source_id,
+                "position": frame.position,
                 "simulated": camera.source_kind == "demo",
                 "inference_ms": round(getattr(self.detector, "last_ms", 0), 2),
                 "tracks": [
@@ -304,7 +364,12 @@ class Runtime:
                     for t in tracks
                 ],
             }
-            self.clips.observe(camera.id, frame)
+            with self.outside_lock():
+                self.clips.observe(camera.id, frame)
+            if not self.current(camera, active, frame):
+                # A control/configuration change may have happened during JPEG encoding.
+                self.clips.flush(camera_id=camera.id)
+                continue
             self.did_work = True
             self.bench.frame(
                 camera,
@@ -318,35 +383,56 @@ class Runtime:
                 active,
                 getattr(self.detector, "last_ms", 0),
             )
+            cancelled = False
             for config in active:
                 for signal in self.rules.process(camera.id, config, camera.zones, tracks, frame.timestamp):
                     self.store_event(camera, config, signal, frame)
+                    if not self.current(camera, active, frame):
+                        cancelled = True
+                        break
+                if cancelled:
+                    break
+            if cancelled:
+                continue
             # Outside-schedule/disabled modules must not keep old rule state alive.
             for config in configs:
                 if config not in active:
                     self.rules.process(camera.id, config, camera.zones, [], frame.timestamp)
             self.finish_events(camera.id, frame.timestamp)
+            self.overlay[camera.id]["events"] = [
+                {"id": event_id, "track_id": key[2], "module": key[1], "zone_id": key[3]}
+                for key, (event_id, _, _) in self.open_events.items()
+                if key[0] == camera.id
+            ]
 
     def store_event(self, camera, config, signal, frame):
         confirmed = time.time()
         key = (camera.id, config.module, signal.track_id, signal.zone_id)
         raw_key = "|".join(map(str, (*key, signal.start, config.version, camera.version)))
         dedup = hashlib.sha256(raw_key.encode()).hexdigest()
+        event_id = uid()
+        image_name = event_id + ".jpg"
+        image_path = self.settings.data_dir / "evidence" / image_name
+        with self.outside_lock():
+            try:
+                image_path.write_bytes(jpeg(frame))
+            except OSError:
+                image_name = ""
+        if not self.current(camera, [config], frame):
+            image_path.unlink(missing_ok=True)
+            return
         with self.db.session() as session:
             current = session.get(Camera, camera.id)
             if not current or not current.enabled or current.version != camera.version:
+                image_path.unlink(missing_ok=True)
                 return
             current_config = session.get(ModuleConfig, (camera.id, config.module))
             if not current_config or not current_config.enabled or current_config.version != config.version:
+                image_path.unlink(missing_ok=True)
                 return
             if session.scalar(select(Event.id).where(Event.dedup_key == dedup)):
+                image_path.unlink(missing_ok=True)
                 return
-            event_id = uid()
-            image_name = event_id + ".jpg"
-            try:
-                (self.settings.data_dir / "evidence" / image_name).write_bytes(jpeg(frame))
-            except OSError:
-                image_name = ""
             event = Event(
                 id=event_id,
                 dedup_key=dedup,
