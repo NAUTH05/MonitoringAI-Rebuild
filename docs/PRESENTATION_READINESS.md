@@ -41,7 +41,7 @@ Mẫu `config/go2rtc.yaml` được chép thành `var/gateway/go2rtc-1984.yaml` 
 
 ## Thêm và kiểm tra camera
 
-1. Vào **Hệ thống** xem trạng thái go2rtc, ba cổng, lần lỗi gần nhất và ONNX. Máy demo đang dùng cả hai bộ giải mã VideoHub cho hai file. Trước khi dùng ảnh cấu hình hoặc AI trên IP, tạm tắt một nguồn file trong **Camera & AI**. Khi chỉ xem WebRTC/MSE, Python có thể nghỉ.
+1. Vào **Hệ thống** xem trạng thái go2rtc, ba cổng, lần lỗi gần nhất và ONNX. Có thể mở **Vùng** và lấy ảnh IP trong lúc cả hai file đang phân tích. Để chạy AI trên IP khi cả hai bộ giải mã đang bận, tạm tắt một nguồn file trong **Camera & AI**.
 2. Thêm camera RTSP, nhập URL vào biểu mẫu, lưu và kiểm tra nguồn. Ưu tiên H.264. Nếu khai báo luồng phụ, cả trình phát và AI dùng luồng phụ. Chọn cùng góc nhìn với vùng đã vẽ. Mã hóa ký tự đặc biệt trong thông tin URL, ví dụ `%23` cho dấu thăng. Không dán URL chứa mật khẩu vào báo cáo.
 3. Mở **Live View**, chọn một ô, phóng to rồi trở lại lưới. Chờ hình chuyển động và xem tên giao thức. WebRTC dành cho trình duyệt cùng máy. Trình phát thử MSE/fMP4 khi phù hợp, rồi JPEG qua WebSocket nếu hai cách trước không phát được. Với H.265, chọn luồng phụ H.264 nếu JPEG gây quá tải. Không chuyển mã liên tục.
 4. Tại **Vùng**, vẽ đa giác theo ảnh, giữ vùng và lưu tất cả. Tại **Module AI**, chọn đúng vùng xâm nhập, lưu và áp dụng. Nếu chưa có vùng hợp lệ, người dùng phải tự vẽ. Kiểm tra tên camera, phiên bản, ID track, độ tin cậy, trạng thái xâm nhập và vị trí các đỉnh. Dùng chế độ chạy thử khi chưa muốn phát cảnh báo thật.
@@ -55,6 +55,7 @@ Mẫu `config/go2rtc.yaml` được chép thành `var/gateway/go2rtc-1984.yaml` 
 | Gateway lỗi SHA-256 hoặc thiếu tệp | Dừng app, chạy trình cài gateway, khởi động lại. Web vẫn có đường JPEG trực tiếp qua VideoHub. |
 | Cổng bận | Chọn ba cổng khác nhau còn trống, giữ nguyên địa chỉ loopback. Không dừng dịch vụ của ứng dụng khác. |
 | Gateway sẵn sàng nhưng camera đen | Xem lỗi từng camera. Kiểm tra kết nối, thông tin đăng nhập và codec. Chờ keyframe và khoảng thử lại tăng dần, tối đa 30 giây mỗi lần với supervisor. |
+| Tab Vùng đang chờ ảnh | Máy chủ chờ tối đa 12 giây để lấy khung hình. Khi vừa đổi nguồn hoặc codec, chờ bộ giải mã cũ dừng rồi bấm **Thử lại**. **Ảnh nền mới** giữ các điểm đang vẽ. |
 | Video chạy nhưng thiếu khung AI | Xem giới hạn bộ giải mã, model, lịch, vùng được chọn, chế độ thử và FPS AI. Overlay cũ tự biến mất. |
 | Mất mạng hoặc IP chưa ổn định | Bật lại nguồn file, chọn phát lại hoặc lặp. MP4/H.264 dùng trình phát gốc, file không tương thích dùng JPEG. Dùng vùng đã lưu của chính file đó. |
 

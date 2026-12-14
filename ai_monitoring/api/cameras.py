@@ -337,17 +337,38 @@ def snapshot_frame(camera_id, request, user, db):
     camera = find_camera(db, user, camera_id)
     if not camera.enabled:
         raise HTTPException(409, "Camera đã tắt")
-    if camera.source_kind == "demo":
-        frame, _ = demo_frame(time.time())
-    else:
-        frame, error = request.app.state.runtime.hub.get(
-            camera_id + ":analysis",
-            *capture_args(camera, db, request.app.state.vault, request.app.state.runtime.gateway),
-        )
-        if frame is None:
-            raise HTTPException(503, error)
+    runtime = request.app.state.runtime
+    try:
+        if camera.source_kind == "demo":
+            frame, _ = demo_frame(time.time())
+        else:
+            if runtime.gateway.pending(camera):
+                raise HTTPException(503, "Đang đăng ký luồng camera. Hãy thử lại sau ít giây.")
+            args = capture_args(camera, db, request.app.state.vault, runtime.gateway)
+            if not args[0]:
+                raise HTTPException(503, "Camera chưa có nguồn video")
+            version = camera.version
+            # Release the DB connection while a cold stream waits for its first keyframe.
+            db.close()
+            frame, error = runtime.hub.snapshot(camera_id + ":analysis", *args)
+            if frame is None:
+                raise HTTPException(503, error)
+            current = find_camera(db, current_user(request, db), camera_id)
+            if not current.enabled or current.version != version:
+                raise HTTPException(409, "Cấu hình camera vừa thay đổi. Hãy tải lại ảnh.")
+        data = jpeg(frame)
+        if not data:
+            raise ValueError
+    except HTTPException:
+        raise
+    except TimeoutError:
+        raise HTTPException(504, "Quá thời gian chờ ảnh từ camera. Hãy kiểm tra kết nối và thử lại.") from None
+    except ConnectionError:
+        raise HTTPException(502, "Không đọc được video. Hãy kiểm tra nguồn và kết nối camera.") from None
+    except Exception:
+        raise HTTPException(500, "Không thể tạo ảnh nền camera") from None
     return Response(
-        jpeg(frame),
+        data,
         media_type="image/jpeg",
         headers={
             "Cache-Control": "no-store",

@@ -312,11 +312,14 @@ async def stream(ws: WebSocket, camera_id: str):
             metrics["encode_ms"] = encode_ms
             metrics["times"].append(time.monotonic())
             last, last_sent = key, time.monotonic()
-    except (WebSocketDisconnect, TimeoutError, RuntimeError, ValueError, WebSocketException, OSError):
+    except WebSocketDisconnect:
+        # Switching from the preview to Zones already closed the browser end.
+        pass
+    except (TimeoutError, RuntimeError, ValueError, WebSocketException, OSError):
         if gateway_mode:
             try:
                 await ws.close(code=1011)
-            except RuntimeError:
+            except (RuntimeError, WebSocketDisconnect):
                 pass
     finally:
         runtime.preview.clients.pop(client_id, None)

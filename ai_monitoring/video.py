@@ -185,6 +185,14 @@ class Source:
         with self.changed:
             self.changed.wait_for(lambda: self.frame is not previous or self.stop.is_set(), timeout=0.15)
 
+    def recent_frame(self):
+        frame = self.frame
+        if not frame or self.restart.is_set() or self.stop.is_set():
+            return None
+        if time.monotonic() - frame.capture_monotonic < 2 or (self.kind == "file" and (self.paused or self.ended)):
+            return frame
+        return None
+
     def statistics(self):
         now = time.monotonic()
         frame = self.frame
@@ -213,51 +221,85 @@ class Source:
         }
 
 
+SNAPSHOT_TIMEOUT = 12
+
+
 class VideoHub:
     def __init__(self, limit=2):
         self.limit = limit
         self.sources = {}
+        self.snapshot_key = None
         self.lock = threading.Lock()
+
+    def _reap_locked(self, key=None, url=None):
+        for old_key, source in list(self.sources.items()):
+            expired = time.monotonic() - source.last_used > 20
+            if source.stop.is_set() or expired or (old_key == key and source.url != url):
+                source.stop.set()
+                if not source.thread.is_alive():
+                    del self.sources[old_key]
+                    if old_key == self.snapshot_key:
+                        self.snapshot_key = None
 
     def reap(self):
         # The AI worker also reaps when every module/viewer is inactive.
         with self.lock:
-            for key, source in list(self.sources.items()):
-                if source.stop.is_set() or time.monotonic() - source.last_used > 20:
-                    source.stop.set()
-                    if not source.thread.is_alive():
-                        self.sources.pop(key)
+            self._reap_locked()
 
-    def get(self, key, url, kind="rtsp", loop=False):
+    def _source(self, key, url, kind, loop, *, snapshot=False):
         with self.lock:
-            for old_key, source in list(self.sources.items()):
-                if (
-                    source.stop.is_set()
-                    or time.monotonic() - source.last_used > 20
-                    or (old_key == key and source.url != url)
-                ):
-                    source.stop.set()
-                    if not source.thread.is_alive():
-                        del self.sources[old_key]
-            if key not in self.sources:
-                if len(self.sources) >= self.limit:
+            self._reap_locked(key, url)
+            # At most one extra decoder for stills when all analysis slots are busy.
+            # The same camera shares it across refreshes and can later promote it.
+            if key not in self.sources or key == self.snapshot_key:
+                full = len(self.sources) - int(self.snapshot_key is not None) >= self.limit
+                if full and not snapshot:
                     return None, "Đã đạt giới hạn luồng giải mã; đóng camera khác hoặc chờ 20 giây"
-                self.sources[key] = Source(url, kind, loop)
+                if full and self.snapshot_key not in (None, key):
+                    return None, "Đang lấy ảnh cho camera khác. Hãy thử lại sau ít giây."
+                if key not in self.sources:
+                    self.sources[key] = Source(url, kind, loop)
+                if full:
+                    self.snapshot_key = key
+                elif key == self.snapshot_key and not snapshot:
+                    self.snapshot_key = None
             source = self.sources[key]
             source.last_used = time.monotonic()
             if source.stop.is_set():
                 return None, "Đang chờ bộ giải mã cũ dừng"
-            frame = source.frame
-            if (
-                frame
-                and not source.restart.is_set()
-                and (
-                    time.monotonic() - frame.capture_monotonic < 2
-                    or (kind == "file" and (source.paused or source.ended))
-                )
-            ):
-                return frame, ""
-            return None, source.error or "Khung hình đã cũ; đang phục hồi kết nối"
+            return source, ""
+
+    def get(self, key, url, kind="rtsp", loop=False):
+        source, error = self._source(key, url, kind, loop)
+        if not source:
+            return None, error
+        frame = source.recent_frame()
+        return (frame, "") if frame else (None, source.error or "Khung hình đã cũ; đang phục hồi kết nối")
+
+    def snapshot(self, key, url, kind, loop):
+        source, error = self._source(key, url, kind, loop, snapshot=True)
+        if not source:
+            return None, error
+        # Wait only on this source, never on the hub or the inference lock. Published
+        # frames are replaced, not mutated, so JPEG encoding needs no capture lock.
+        deadline = time.monotonic() + SNAPSHOT_TIMEOUT
+        generation = source.generation
+        with source.changed:
+            while not source.stop.is_set():
+                frame = source.recent_frame()
+                # FFmpeg can flush one buffered frame when a stalled read times out.
+                # After a gap, require progress on the new timeline before serving it.
+                if frame and (kind != "rtsp" or not frame.generation or len(source.arrivals) >= 2):
+                    return frame, ""
+                if not source.thread.is_alive() or (kind == "file" and source.ended):
+                    raise ConnectionError
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    if kind == "rtsp" and source.generation != generation:
+                        raise ConnectionError
+                    raise TimeoutError
+                source.changed.wait(min(remaining, 0.25))
+        return None, "Nguồn video vừa thay đổi. Hãy thử lại."
 
     def playback(self, camera_id, action=None, position=None):
         with self.lock:
@@ -296,11 +338,14 @@ class VideoHub:
             with self.lock:
                 if not source.thread.is_alive() and self.sources.get(key) is source:
                     self.sources.pop(key)
+                    if self.snapshot_key == key:
+                        self.snapshot_key = None
 
     def close(self):
         with self.lock:
             sources = list(self.sources.values())
             self.sources.clear()
+            self.snapshot_key = None
         for source in sources:
             source.stop.set()
         deadline = time.monotonic() + 12.5

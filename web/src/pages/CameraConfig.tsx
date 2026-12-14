@@ -13,6 +13,7 @@ import {
 import { useApp } from "../App";
 import { api, objectLabels, time, write } from "../api";
 import { confirmDiscard, useDirty, useResource } from "../hooks";
+import { useZoneSnapshot } from "../snapshot";
 import { Badge, ErrorBox, Video } from "../components";
 import { CameraActions, CameraForm } from "./Cameras";
 import type { Camera, Module, ModuleConfig, Schedule, Zone } from "../types";
@@ -309,8 +310,9 @@ function ZoneEditor({
     [draft, setDraft] = useState<Zone | null>(null),
     [phase, setPhase] = useState<"points" | "arrow" | "done">("points"),
     [error, setError] = useState(""),
-    [stamp, setStamp] = useState(0),
     [dirty, setDirty] = useState(false);
+  const background = useZoneSnapshot(camera.id, camera.enabled);
+  const ready = camera.enabled && background.ready;
   useEffect(() => {
     if (!dirty) setZones(camera.zones);
   }, [camera.version]);
@@ -345,7 +347,7 @@ function ZoneEditor({
       <div className="zone-toolbar">
         <div>
           {(["polygon", "line", "lane"] as const).map((kind) => (
-            <button key={kind} onClick={() => start(kind)}>
+            <button key={kind} disabled={!ready} onClick={() => start(kind)}>
               +{" "}
               {kind === "polygon"
                 ? "Vùng"
@@ -355,24 +357,46 @@ function ZoneEditor({
             </button>
           ))}
         </div>
-        <button onClick={() => setStamp(Date.now())}>
+        <button
+          onClick={background.refresh}
+          disabled={!camera.enabled || (!ready && !background.error)}
+        >
           <RefreshCw size={15} />
           Ảnh nền mới
         </button>
       </div>
       <div className="zone-layout">
         <div>
-          <div className="zone-canvas">
-            <img
-              src={"/api/cameras/" + camera.id + "/snapshot?t=" + stamp}
-              alt="Ảnh camera để vẽ vùng"
-            />
+          <div className="zone-canvas" data-ready={!!ready}>
+            {background.url && (
+              <img
+                key={background.url}
+                src={background.url}
+                alt="Ảnh camera để vẽ vùng"
+                onLoad={(e) => background.decoded(e.currentTarget, true)}
+                onError={(e) => background.decoded(e.currentTarget, false)}
+              />
+            )}
+            {!ready && (
+              <div
+                className="zone-status"
+                role={background.error ? "alert" : "status"}
+              >
+                <span>{background.error || "Đang tải ảnh nền camera…"}</span>
+                {background.error && camera.enabled && (
+                  <button onClick={background.refresh}>
+                    <RefreshCw size={15} /> Thử lại
+                  </button>
+                )}
+              </div>
+            )}
             <svg
               viewBox="0 0 1000 1000"
               preserveAspectRatio="none"
               onClick={(e) => {
-                if (!draft || phase === "done") return;
+                if (!ready || !draft || phase === "done") return;
                 const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) return;
                 const point = [
                   Math.max(
                     0,
@@ -585,7 +609,8 @@ export default function CameraConfig() {
   const [tab, setTab] = useState("modules"),
     [edit, setEdit] = useState(false),
     [probe, setProbe] = useState("");
-  if (!camera) return <ErrorBox message={error || "Đang tải camera…"} />;
+  if (!camera || camera.id !== id)
+    return <ErrorBox message={error || "Đang tải camera…"} />;
   return (
     <>
       <Link className="back-link" to="/cameras">
@@ -696,6 +721,7 @@ export default function CameraConfig() {
         )}
         {tab === "zones" && (
           <ZoneEditor
+            key={camera.id}
             camera={camera}
             onSaved={() => {
               void refresh();

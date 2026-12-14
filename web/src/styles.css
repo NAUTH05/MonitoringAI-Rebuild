@@ -1100,18 +1100,30 @@ pre {
 }
 .zone-layout {
   display: grid;
-  grid-template-columns: 1fr 240px;
+  grid-template-columns: minmax(0, 1fr) 240px;
   gap: 23px;
 }
 .zone-canvas {
   position: relative;
   background: #141415;
+}
+.zone-status {
   min-height: 200px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px;
+  font-size: 14px;
+  text-align: center;
+}
+.zone-canvas[data-ready="false"] > :is(img, svg) {
+  display: none;
 }
 .zone-canvas > img {
   width: 100%;
+  height: auto;
   display: block;
-  min-height: 200px;
 }
 .zone-canvas > svg {
   position: absolute;
@@ -1330,7 +1342,7 @@ pre {
     max-width: 650px;
   }
   .zone-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .zone-list {
     display: flex;
