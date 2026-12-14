@@ -206,13 +206,18 @@ def playback(camera_id: str, body: PlaybackInput, request: Request, user=Depends
         if not camera.enabled or camera.source_kind != "file":
             raise HTTPException(409, "Chỉ điều khiển phát khi nguồn video file đang bật")
         runtime.hub.get(camera_id + ":analysis", *capture_args(camera, db, request.app.state.vault))
-        result = runtime.hub.playback(camera_id, body.action)
+        try:
+            result = runtime.hub.playback(camera_id, body.action, body.position)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
         if result["state"] == "idle":
             raise HTTPException(503, "Đã đạt giới hạn giải mã; tắt nguồn khác trước khi phát video")
         runtime.rules.clear_camera(camera_id)
         runtime.finish_events(camera_id, time.time())
         runtime.overlay.pop(camera_id, None)
         runtime.trackers.pop(camera_id, None)
+        runtime.cadence.pop(camera_id, None)
+        runtime.status.get(camera_id, {}).pop("cadence", None)
         runtime.clips.flush(camera_id=camera_id)
         audit(db, user, "video_" + body.action, camera_id)
         return result

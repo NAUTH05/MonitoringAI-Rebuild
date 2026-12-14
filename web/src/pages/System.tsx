@@ -89,6 +89,17 @@ export default function SystemPage() {
             <p>
               <b>Provider yêu cầu:</b> {system.model.provider}
             </p>
+            <p>
+              <b>GPU NVIDIA · VRAM</b>{" "}
+              {system.gpu
+                ? system.gpu.percent +
+                  "% · " +
+                  system.gpu.vram_mib +
+                  " / " +
+                  system.gpu.total_mib +
+                  " MiB"
+                : "Chưa có số đo"}
+            </p>
             {system.model.error && (
               <div className="notice">{system.model.error}</div>
             )}
@@ -177,6 +188,12 @@ export default function SystemPage() {
                     ]
                       .map((v) => (v == null ? "—" : v.toFixed(2)))
                       .join(" / ")}
+                    {c.cadence?.inference_p95_ms != null && (
+                      <small>
+                        AI p50 / p95 · {c.cadence.inference_p50_ms} /{" "}
+                        {c.cadence.inference_p95_ms} ms
+                      </small>
+                    )}
                     <small>
                       {c.cadence?.skipped_frames ?? 0} khung chưa xử lý ·{" "}
                       {c.cadence?.fps_mode === "source"
@@ -192,8 +209,10 @@ export default function SystemPage() {
                           : `Delivery: ${client.delivery_fps.toFixed(1)}`}{" "}
                         · render: {client.render_fps?.toFixed(1) ?? "—"}
                         <small>
-                          Drop trình duyệt: {client.dropped_frames ?? "—"} · bỏ
-                          qua delivery: {client.skipped_frames ?? 0} ·{" "}
+                          {client.transport === "native"
+                            ? "Drop trình duyệt"
+                            : "Khung nguồn bỏ qua"}{" "}
+                          · {client.dropped_frames ?? "—"} ·{" "}
                           {client.transport === "native"
                             ? `lệch timeline: ${client.timeline_error_ms?.toFixed(0) ?? "—"}`
                             : `tuổi khung: ${client.frame_age_ms?.toFixed(0) ?? "—"}`}{" "}

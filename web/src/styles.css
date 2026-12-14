@@ -652,7 +652,10 @@ footer {
 }
 .preview-surface { position: absolute; inset: 0; }
 .video-overlay { position: absolute; inset: 0; pointer-events: none; }
-.fps-debug { position: absolute; left: 8px; bottom: 50px; padding: 4px; background: #000b; color: #b7f3e6; font: 11px monospace; }
+.fps-debug, .fallback-note { position: absolute; left: 8px; top: 43px; padding: 4px; background: #000b; color: #b7f3e6; font: 11px monospace; }
+.fallback-note { top: auto; bottom: 6px; color: #ffd58d; }
+.seek-video { display: flex; gap: 4px; }
+.seek-video input { width: 65px; min-height: 0; padding: 4px; font-size: 11px; }
 .video-cover {
   position: absolute;
   inset: 0;

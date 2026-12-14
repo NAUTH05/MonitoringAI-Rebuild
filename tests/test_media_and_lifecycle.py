@@ -74,6 +74,13 @@ def test_import_upload_file_camera_and_controls(admin, app, video_file):
     assert camera["file_loop"] and str(video_file) not in response.text
     wait_until(lambda: admin.get("/api/cameras/file-01/snapshot").status_code == 200)
     assert admin.post("/api/cameras/file-01/playback", json={"action": "pause"}).json()["state"] == "paused"
+    for data in ({"action": "seek"}, {"action": "seek", "position": 1}, {"action": "seek", "position": -1}):
+        assert admin.post("/api/cameras/file-01/playback", json=data).status_code == 422
+    assert admin.post("/api/cameras/file-01/playback", json={"action": "seek", "position": 0.6}).status_code == 200
+    hub = app.state.runtime.hub
+    wait_until(lambda: hub.playback("file-01")["position"] == pytest.approx(0.6))
+    assert hub.playback("file-01")["state"] == "paused"
+    assert hub.sources["file-01:analysis"].frame.image.mean() == pytest.approx(120, abs=2)
     assert admin.post("/api/cameras/file-01/playback", json={"action": "resume"}).json()["state"] == "playing"
     assert admin.post("/api/cameras/file-01/playback", json={"action": "restart"}).status_code == 200
     add_zone(admin, "file-01")

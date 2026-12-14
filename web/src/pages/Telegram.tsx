@@ -39,6 +39,8 @@ const status: Record<string, string> = {
   waiting_video: "Đã gửi ảnh · Chờ video",
   sent: "Đã gửi",
   partial: "Chỉ gửi được ảnh",
+  text_only: "Chỉ gửi được văn bản",
+  unknown: "Chưa xác nhận được kết quả gửi",
   failed: "Gửi lỗi",
   skipped: "Bỏ qua",
   not_requested: "Không yêu cầu",
@@ -306,9 +308,9 @@ export default function TelegramPage() {
         </div>
       )}
       <div className="notice muted">
-        Cảnh báo thật gửi ảnh trước, tiếp đến MP4 lấy mẫu 2 FPS không âm thanh.
-        Sự kiện thử, mô phỏng và video file không tự gửi. Xem nhật ký để biết
-        trường hợp gửi thiếu hoặc lỗi.
+        Cảnh báo vận hành từ RTSP và video file gửi ảnh, sau đó gửi clip MP4
+        không âm thanh. Nếu thiếu ảnh, bot có thể gửi văn bản. Sự kiện thử và mô
+        phỏng không tự gửi.
       </div>
       <div className="bot-grid">
         {bots.map((bot) => (

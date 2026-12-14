@@ -21,11 +21,23 @@ export interface PreviewFrame {
   };
 }
 export interface PreviewStats {
+  fallback: boolean;
+  source?: number;
+  capture?: number;
   render_fps: number;
   frame_age_ms: number | null;
   decode_ms: number | null;
   dropped_frames: number;
   timeline_error_ms: number;
+}
+export function skipped(previous: PreviewFrame | null, frame: PreviewFrame) {
+  if (
+    !previous ||
+    previous.source_id !== frame.source_id ||
+    previous.generation !== frame.generation
+  )
+    return 0;
+  return Math.max(0, frame.sequence - previous.sequence - 1);
 }
 type Listener = (
   image: CanvasImageSource | null,
@@ -161,7 +173,11 @@ class SharedPreview {
   private lastMediaTime = -1;
   private lastReceipt = 0;
   private decodeMs = 0;
-  private frameAge = 0;
+  private lastPaint = 0;
+  private painted: PreviewFrame | null = null;
+  private dropped = 0;
+  private message = "Đang mở video…";
+  private usingFallback = false;
   private timelineError = 0;
   private timer = 0;
   private callback = 0;
@@ -182,15 +198,22 @@ class SharedPreview {
     document.body.appendChild(this.video);
     this.video.onerror = () => this.fallback();
     this.watchdog = window.setInterval(() => {
-      if (this.frame) this.notify(null, ""); // Also clears overlays while paused.
-      if (
-        this.native &&
-        this.frame?.playback?.state === "playing" &&
-        performance.now() - this.lastReceipt > 2000
-      ) {
+      if (!this.frame) return;
+      const now = performance.now();
+      const state = this.frame.playback?.state;
+      if (now - this.lastReceipt > 2000) {
         this.video.pause();
-        this.notify(null, "Mất đồng bộ nguồn video");
-      }
+        if (this.socket?.readyState === WebSocket.OPEN) this.socket.close();
+        this.notify(null, "Mất kết nối nguồn video");
+      } else if (
+        state !== "paused" &&
+        state !== "ended" &&
+        now - this.lastPaint > 2500 &&
+        !this.frame.error
+      ) {
+        if (this.native) this.fallback();
+        else this.notify(null, "Chưa nhận được khung video mới");
+      } else this.notify(null, this.message);
     }, 250);
     void this.start();
   }
@@ -198,21 +221,29 @@ class SharedPreview {
     const now = performance.now();
     this.arrivals = this.arrivals.filter((t) => now - t <= 5000);
     return {
+      source: this.frame?.capture?.source_fps,
+      capture: this.frame?.capture?.capture_fps,
+      fallback: this.usingFallback,
       render_fps:
         this.arrivals.length > 1 &&
         now - this.arrivals[this.arrivals.length - 1] < 1000
           ? ((this.arrivals.length - 1) * 1000) /
             (this.arrivals[this.arrivals.length - 1] - this.arrivals[0])
           : 0,
-      frame_age_ms: this.native ? null : this.frameAge,
+      frame_age_ms:
+        this.native || !this.painted
+          ? null
+          : Math.max(0, Date.now() - this.painted.timestamp * 1000),
       decode_ms: this.native ? null : this.decodeMs,
       dropped_frames: this.native
         ? this.video.getVideoPlaybackQuality().droppedVideoFrames
-        : 0,
+        : this.dropped,
       timeline_error_ms: this.timelineError,
     };
   }
   private notify(image: CanvasImageSource | null, error: string) {
+    if (image) this.lastPaint = performance.now();
+    this.message = error;
     const stats = this.stats();
     const frame = this.frame && {
       ...this.frame,
@@ -222,14 +253,19 @@ class SharedPreview {
   }
   private async start() {
     try {
-      const hint = await api<{ transport: string; media_url: string }>(
-        "/cameras/" + this.id + "/preview",
-        { signal: this.controller.signal },
-      );
+      const hint = await api<{
+        transport: string;
+        media_url: string;
+        file_fallback: boolean;
+      }>("/cameras/" + this.id + "/preview", {
+        signal: this.controller.signal,
+      });
       if (this.stopped) return;
       this.native =
         hint.transport === "native" &&
         typeof this.video.requestVideoFrameCallback === "function";
+      this.usingFallback =
+        hint.file_fallback || (hint.transport === "native" && !this.native);
       if (this.native) {
         this.video.cancelVideoFrameCallback(this.callback);
         this.generation = "";
@@ -237,7 +273,12 @@ class SharedPreview {
         this.video.src = hint.media_url;
         const tick: VideoFrameRequestCallback = (_, m) => {
           if (this.stopped || !this.native) return;
-          if (m.mediaTime !== this.lastMediaTime) {
+          if (
+            this.frame &&
+            !this.frame.error &&
+            this.socket?.readyState === WebSocket.OPEN &&
+            m.mediaTime !== this.lastMediaTime
+          ) {
             this.lastMediaTime = m.mediaTime;
             this.arrivals.push(performance.now());
             this.notify(this.video, "");
@@ -257,6 +298,8 @@ class SharedPreview {
   private fallback() {
     if (!this.native || this.stopped) return;
     this.native = false;
+    this.usingFallback = true;
+    this.notify(null, "Chuyển sang JPEG dự phòng…");
     this.video.pause();
     this.video.removeAttribute("src");
     this.video.load();
@@ -264,6 +307,13 @@ class SharedPreview {
     this.socket?.close();
   }
   private sync(frame: PreviewFrame) {
+    if (
+      !this.frame ||
+      this.frame.error ||
+      this.frame.playback?.state !== frame.playback?.state ||
+      this.frame.generation !== frame.generation
+    )
+      this.lastPaint = performance.now();
     this.frame = frame;
     this.lastReceipt = performance.now();
     const p = frame.playback;
@@ -281,6 +331,7 @@ class SharedPreview {
   }
   private connect() {
     if (this.stopped) return;
+    this.lastReceipt = performance.now();
     const socket = (this.socket = new WebSocket(
       (location.protocol === "https:" ? "wss://" : "ws://") +
         location.host +
@@ -298,15 +349,23 @@ class SharedPreview {
     };
     socket.onopen = ack;
     socket.onmessage = async (event) => {
+      if (
+        this.stopped ||
+        this.socket !== socket ||
+        socket.readyState !== WebSocket.OPEN
+      )
+        return;
       try {
         if (typeof event.data === "string") {
           const frame = JSON.parse(event.data) as PreviewFrame;
           if (frame.error) {
+            this.lastReceipt = performance.now();
+            this.frame = frame;
             this.notify(null, frame.error);
             if (this.native) this.video.pause();
           } else {
             this.sync(frame);
-            this.notify(null, "");
+            this.notify(null, this.message);
           }
           ack();
           return;
@@ -325,12 +384,24 @@ class SharedPreview {
           image.close();
           return;
         }
-        this.sync(frame);
         requestAnimationFrame(() => {
-          if (!this.stopped && this.socket === socket) {
-            this.arrivals.push(performance.now());
-            this.frameAge = Math.max(0, Date.now() - frame.timestamp * 1000);
-            this.notify(image, "");
+          if (
+            !this.stopped &&
+            this.socket === socket &&
+            socket.readyState === WebSocket.OPEN
+          ) {
+            const same =
+              this.painted &&
+              this.painted.source_id === frame.source_id &&
+              this.painted.generation === frame.generation &&
+              this.painted.sequence === frame.sequence;
+            this.sync(frame);
+            if (!same) {
+              this.dropped += skipped(this.painted, frame);
+              this.painted = frame;
+              this.arrivals.push(performance.now());
+              this.notify(image, "");
+            } else this.notify(null, "");
             ack();
           }
           image.close();
@@ -343,11 +414,14 @@ class SharedPreview {
     socket.onclose = (event) => {
       if (this.stopped || this.socket !== socket) return;
       this.video.pause();
+      if (event.reason !== "quality")
+        this.notify(null, "Đang kết nối lại video…");
       if (event.code === 1008) {
         // Drop previously buffered media on permission/enable/config changes.
         this.video.removeAttribute("src");
         this.video.load();
         this.frame = null;
+        this.painted = null;
         this.notify(null, "Nguồn hoặc quyền truy cập đã thay đổi");
         this.timer = window.setTimeout(() => void this.start(), 1000);
       } else

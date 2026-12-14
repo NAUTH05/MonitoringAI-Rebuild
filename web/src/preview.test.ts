@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validOverlay, type PreviewFrame } from "./preview";
+import { skipped, validOverlay, type PreviewFrame } from "./preview";
 
 const frame: PreviewFrame = {
   timestamp: 100,
@@ -18,6 +18,14 @@ const frame: PreviewFrame = {
   },
 };
 describe("overlay timeline", () => {
+  it("counts only skipped frames on one continuous source", () => {
+    expect(skipped(frame, { ...frame, sequence: 104 })).toBe(3);
+    expect(skipped(frame, frame)).toBe(0);
+    expect(skipped(frame, { ...frame, sequence: 104, generation: 3 })).toBe(0);
+    expect(
+      skipped(frame, { ...frame, sequence: 104, source_id: "other" }),
+    ).toBe(0);
+  });
   it("holds observations briefly without tying video FPS to inference", () => {
     expect(validOverlay(frame, 4.4, 100.5)).toBe(true);
     expect(validOverlay(frame, 4.8, 100.9)).toBe(false);

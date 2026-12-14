@@ -1,4 +1,4 @@
-"""Bounded JPEG prebuffer and asynchronous H.264 evidence encoding (2 FPS, no audio)."""
+"""Bounded source prebuffer and asynchronous H.264 evidence encoding, without audio."""
 
 import subprocess
 import threading
@@ -9,11 +9,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import imageio_ffmpeg
-import numpy as np
 from sqlalchemy import select
 
 from .db import Event, EvidenceClip
 from .video import jpeg
+
+SOURCE_RATE = 8
 
 
 def evidence_path(root, name, limit):
@@ -32,6 +33,36 @@ class ClipRecorder:
         self.jobs = 0
         self.max_groups = 32
         self.max_group_events = 128
+        self.sources = {}
+        self.stop = threading.Event()
+        self.sampler = threading.Thread(target=self.sample, name="evidence-sampler", daemon=True)
+
+    def watch(self, camera_id, source):
+        with self.lock:
+            if not self.sampler.is_alive() and not self.stop.is_set():
+                self.sampler.start()
+            self.sources[camera_id] = source
+
+    def sample(self):
+        # Each visit reads only the latest frame. Never queue full-resolution images.
+        deadline = time.monotonic()
+        while not self.stop.is_set():
+            with self.lock:
+                sources = list(self.sources.items())
+            for camera_id, source in sources:
+                frame = source.frame
+                if frame and not source.stop.is_set() and not source.paused and not source.ended:
+                    self.observe(camera_id, frame, source)
+            deadline = max(deadline + 1 / SOURCE_RATE, time.monotonic())
+            self.stop.wait(deadline - time.monotonic())
+
+    def seed(self, camera_id, frame):
+        # An immediate trigger can precede the first periodic sample.
+        with self.lock:
+            source = self.sources.get(camera_id)
+            if not source or self.rings.get(camera_id):
+                return
+        self.observe(camera_id, frame, source)
 
     def recover(self):
         with self.db.session() as db:
@@ -41,30 +72,46 @@ class ClipRecorder:
                 if clip:
                     clip.error = "Ghi clip bị gián đoạn khi server dừng"
 
-    def observe(self, camera_id, frame):
+    def observe(self, camera_id, frame, source=None):
+        identity = (frame.source_id, frame.generation)
+        fps = SOURCE_RATE if frame.source_id else 2
         with self.lock:
-            ring = self.rings.setdefault(camera_id, deque(maxlen=7))
-            if ring and frame.timestamp - ring[-1][0] < 0.48:
+            ring = self.rings.get(camera_id)
+            if ring and ring[-1][2] == identity and frame.timestamp - ring[-1][0] < (0.05 if fps > 2 else 0.48):
                 return
-            sample = (frame.timestamp, jpeg(frame, max_width=640, max_height=360))
+        try:
+            sample = (frame.timestamp, jpeg(frame, max_width=640, max_height=360), identity)
+        except (ValueError, cv2.error):
+            return
+        with self.lock:
+            if source and (self.sources.get(camera_id) is not source or source.generation != frame.generation):
+                return
+            ring = self.rings.setdefault(camera_id, deque(maxlen=3 * fps + 2))
+            if ring and ring[-1][2] != identity:
+                ring.clear()
+            if ring and frame.timestamp <= ring[-1][0]:
+                return
             ring.append(sample)
             while ring and ring[0][0] < frame.timestamp - 3:
                 ring.popleft()
-            # Keep at most 32 camera prebuffers (~224 small JPEGs).
+            # Keep at most 32 camera prebuffers, each holding at most three seconds.
             while len(self.rings) > 32:
                 self.rings.pop(next(iter(self.rings)))
             for job in self.pending.values():
-                if job["camera"] == camera_id and frame.timestamp <= job["deadline"]:
+                if job["camera"] == camera_id and job["identity"] == identity and frame.timestamp <= job["deadline"]:
                     job["frames"].append(sample)
 
-    def request(self, event_id, camera_id, timestamp):
+    def request(self, event_id, camera_id, timestamp, frame=None):
+        identity = (frame.source_id, frame.generation) if frame else ("", 0)
+        fps = SOURCE_RATE if identity[0] else 2
         with self.lock:
-            frames = list(self.rings.get(camera_id, []))
+            frames = [s for s in self.rings.get(camera_id, []) if s[2] == identity]
             group = next(
                 (
                     job
                     for job in self.pending.values()
                     if job["camera"] == camera_id
+                    and job["identity"] == identity
                     and 0 <= timestamp - job["opened"] <= 2
                     and len(job["events"]) < self.max_group_events
                 ),
@@ -83,10 +130,12 @@ class ClipRecorder:
                 else:
                     self.pending[event_id] = dict(
                         camera=camera_id,
+                        identity=identity,
+                        fps=fps,
                         frames=frames,
                         opened=timestamp,
                         deadline=timestamp + 5,
-                        partial=len(frames) < 6,
+                        partial=frames[0][0] > timestamp - 3 + 1.5 / fps,
                         events=[(event_id, timestamp)],
                     )
 
@@ -101,6 +150,7 @@ class ClipRecorder:
                     self.executor.submit(self.encode, event_id, job)
             if camera_id:
                 self.rings.pop(camera_id, None)
+                self.sources.pop(camera_id, None)
 
     def encode(self, event_id, job):
         temporary = self.directory / (event_id + ".tmp.mp4")
@@ -110,15 +160,13 @@ class ClipRecorder:
             if len(frames) < 2:
                 raise ValueError("Không đủ khung hình cho clip")
             gaps = [b[0] - a[0] for a, b in zip(frames, frames[1:])]
-            partial = job["partial"] or max(gaps) > 1.1 or frames[-1][0] < job["deadline"] - 1
-            decoded = [cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) for _, data in frames]
-            height, width = decoded[0].shape[:2]
-            width, height = width // 2 * 2, height // 2 * 2
-            timestamps = [stamp for stamp, _ in frames]
-            # Preserve elapsed time when inference FPS is below 2 or samples arrive irregularly.
-            count = min(24, int((timestamps[-1] - timestamps[0]) * 2) + 1)
-            resampled = [decoded[max(0, bisect_right(timestamps, timestamps[0] + i / 2) - 1)] for i in range(count)]
-            raw = b"".join(cv2.resize(frame, (width, height)).tobytes() for frame in resampled)
+            fps = job["fps"]
+            partial = job["partial"] or max(gaps) > 1.8 / fps or frames[-1][0] < job["deadline"] - 2 / fps
+            timestamps = [sample[0] for sample in frames]
+            # Send compressed samples to FFmpeg, preserving elapsed time across irregular arrivals.
+            count = min(12 * fps, round((timestamps[-1] - timestamps[0]) * fps) + 1)
+            indices = [max(0, bisect_right(timestamps, timestamps[0] + (i + 0.5) / fps) - 1) for i in range(count)]
+            raw = b"".join(frames[i][1] for i in indices)
             with self.db.session() as db:
                 for member, _ in job["events"]:
                     db.get(Event, member).clip_status = "encoding"
@@ -129,18 +177,20 @@ class ClipRecorder:
                     "error",
                     "-y",
                     "-f",
-                    "rawvideo",
-                    "-pix_fmt",
-                    "bgr24",
-                    "-s",
-                    f"{width}x{height}",
-                    "-r",
-                    "2",
+                    "mjpeg",
+                    "-framerate",
+                    str(fps),
+                    "-threads",
+                    "1",
                     "-i",
                     "pipe:0",
                     "-an",
+                    "-vf",
+                    "pad=ceil(iw/2)*2:ceil(ih/2)*2",
                     "-c:v",
                     "libx264",
+                    "-threads",
+                    "2",
                     "-preset",
                     "ultrafast",
                     "-crf",
@@ -164,14 +214,17 @@ class ClipRecorder:
             with self.db.session() as db:
                 for member, requested in job["events"]:
                     clip = db.get(EvidenceClip, member)
-                    clip.path, clip.partial, clip.seconds = destination.name, partial, count / 2
+                    clip.path, clip.partial, clip.seconds = destination.name, partial, count / fps
                     event = db.get(Event, member)
                     event.clip_status = "ready"
                     event.details = {
                         **event.details,
                         "clip_started_at": timestamps[0],
                         "clip_observed_until": timestamps[-1],
-                        "clip_fps": 2,
+                        "clip_fps": fps,
+                        "clip_source_samples": len(frames),
+                        "clip_unique_samples": len(set(indices)),
+                        "clip_origin": "capture" if job["identity"][0] else "simulation",
                         "clip_shared_events": len(job["events"]),
                         "clip_requested_at": requested,
                     }
@@ -186,5 +239,8 @@ class ClipRecorder:
                 self.jobs -= 1
 
     def close(self):
+        self.stop.set()
+        if self.sampler.is_alive():
+            self.sampler.join(timeout=3)
         self.flush(closing=True)
         self.executor.shutdown(wait=True)

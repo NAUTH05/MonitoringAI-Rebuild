@@ -50,16 +50,21 @@ export default function Live() {
   useEffect(() => {
     if (!focus) return;
     let stop = false;
+    setRecent([]);
     const load = () =>
       api<{ items: CameraEvent[] }>(
         "/events?camera_id=" +
           focus.id +
           "&is_test=" +
-          (focus.source_kind !== "rtsp") +
+          (focus.source_kind === "demo") +
           "&size=10",
-      ).then((r) => {
-        if (!stop) setRecent(r.items);
-      });
+      )
+        .then((r) => {
+          if (!stop) setRecent(r.items);
+        })
+        .catch(() => {
+          if (!stop) setRecent([]);
+        });
     void load();
     const timer = setInterval(load, 3000);
     return () => {
@@ -338,7 +343,7 @@ export default function Live() {
                   "/events?camera_id=" +
                   focusedCamera.id +
                   "&is_test=" +
-                  (focusedCamera.source_kind !== "rtsp")
+                  (focusedCamera.source_kind === "demo")
                 }
               >
                 Mở lịch sử

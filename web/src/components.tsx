@@ -126,11 +126,11 @@ function PlaybackControls({ camera }: { camera: Camera }) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const playback = data.runtime.playback;
-  async function act(action: string) {
+  async function act(action: string, position?: number) {
     setBusy(true);
     setError("");
     try {
-      await write("/cameras/" + camera.id + "/playback", { action });
+      await write("/cameras/" + camera.id + "/playback", { action, position });
       await refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -151,6 +151,30 @@ function PlaybackControls({ camera }: { camera: Camera }) {
       </span>
       {user?.role !== "viewer" && (
         <>
+          {!!playback?.duration && (
+            <form
+              className="seek-video"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void act(
+                  "seek",
+                  Number(new FormData(e.currentTarget).get("seconds")),
+                );
+              }}
+            >
+              <input
+                aria-label="Tua đến giây"
+                name="seconds"
+                type="number"
+                placeholder="Giây"
+                required
+                min="0"
+                max={Math.max(0, Math.ceil(playback.duration) - 1)}
+                disabled={busy || !camera.enabled}
+              />
+              <button disabled={busy || !camera.enabled}>Tua</button>
+            </form>
+          )}
           <button
             disabled={!camera.enabled || busy || playback?.state === "ended"}
             onClick={() =>
@@ -260,8 +284,8 @@ export function EventDetail({
                   src={event.video_url}
                 />
                 <p className="small">
-                  Clip lấy mẫu 2 FPS, không âm thanh ·{" "}
-                  {event.clip?.seconds || ""} giây
+                  Clip {Number(event.details.clip_fps ?? 2)} FPS, không âm thanh
+                  · {event.clip?.seconds || ""} giây
                   {event.clip?.partial
                     ? " · Thiếu một phần ngữ cảnh trước/sau hoặc có gián đoạn"
                     : ""}

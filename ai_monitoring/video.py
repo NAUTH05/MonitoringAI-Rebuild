@@ -37,6 +37,8 @@ class Source:
         self.paused = False
         self.ended = False
         self.restart = threading.Event()
+        self.changed = threading.Condition()
+        self.seek_to = 0.0
         self.generation = 0
         self.source_id = uuid.uuid4().hex
         self.duration = 0
@@ -55,10 +57,14 @@ class Source:
             return
         sequence, backoff = 0, 1
         while not self.stop.is_set():
-            cap = cv2.VideoCapture(
-                self.url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 4000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 4000]
-            )
+            cap = None
             try:
+                self.error = "Đang mở kết nối RTSP"
+                cap = cv2.VideoCapture(
+                    self.url,
+                    cv2.CAP_FFMPEG,
+                    [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 4000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 4000],
+                )
                 reported = cap.get(cv2.CAP_PROP_FPS)
                 self.source_fps = reported if math.isfinite(reported) and reported > 0 else None
                 if not cap.isOpened():
@@ -69,11 +75,19 @@ class Source:
                         self.error = "Nguồn video bị gián đoạn; đang kết nối lại"
                         break
                     sequence += 1
-                    self.publish(Frame(image, time.time(), sequence))
+                    self.publish(Frame(image, time.time(), sequence, generation=self.generation))
                     self.error = ""
                     backoff = 1
+            except cv2.error:
+                self.error = "Lỗi giải mã RTSP. Đang kết nối lại"
             finally:
-                cap.release()
+                with self.changed:
+                    self.frame = None
+                    self.arrivals.clear()
+                    self.generation += 1
+                    self.changed.notify_all()
+                if cap is not None:
+                    cap.release()
             self.stop.wait(backoff)
             backoff = min(30, backoff * 2)
 
@@ -88,21 +102,29 @@ class Source:
             self.source_fps = fps
             self.duration = cap.get(cv2.CAP_PROP_FRAME_COUNT) / fps
             sequence, anchor, last_pts = 0, time.monotonic(), -1.0
+            seeking = False
             while not self.stop.is_set():
                 if self.restart.is_set():
-                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                    self.restart.clear()
-                    self.generation += 1
-                    self.ended = False
-                    self.frame = None
-                    anchor, last_pts = time.monotonic(), -1.0
-                if self.paused or self.ended:
+                    with self.changed:
+                        target, self.seek_to = self.seek_to, 0.0
+                        self.restart.clear()
+                        self.generation += 1
+                        self.ended = False
+                        self.frame = None
+                        self.arrivals.clear()
+                    if not cap.set(cv2.CAP_PROP_POS_MSEC, target * 1000):
+                        self.error = "Không thể tua video này"
+                        self.ended = True
+                        continue
+                    seeking, last_pts = True, -1.0
+                if (self.paused and not seeking) or self.ended:
                     self.stop.wait(0.05)
-                    anchor = time.monotonic() - (self.frame.position if self.frame else 0)
+                    paused_frame = self.frame
+                    anchor = time.monotonic() - (paused_frame.position if paused_frame else 0)
                     continue
                 ok, image = cap.read()
                 if not ok:
-                    if self.loop:
+                    if self.loop and last_pts >= 0:
                         self.restart.set()
                     else:
                         self.ended = True
@@ -116,48 +138,64 @@ class Source:
                 if pts <= last_pts:
                     self.error = "Video không có timestamp tăng dần"
                     return
-                if self.stop.wait(max(0, anchor + pts - time.monotonic())):
+                if seeking or last_pts < 0:
+                    anchor = time.monotonic() - pts
+                while not self.stop.is_set() and not self.restart.is_set() and not self.paused:
+                    remaining = anchor + pts - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    self.stop.wait(min(remaining, 0.05))
+                if self.stop.is_set():
                     break
                 if self.restart.is_set():
                     continue
-                if self.paused:
+                if self.paused and not seeking:
                     # Do not publish an in-flight frame after a pause acknowledgement.
                     cap.set(cv2.CAP_PROP_POS_FRAMES, index)
                     sequence -= 1
                     continue
                 self.publish(Frame(image, time.time(), sequence, pts, self.generation, source_frame_index=index))
+                seeking = False
                 last_pts = pts
                 self.error = ""
         finally:
             cap.release()
 
     def publish(self, frame):
-        frame.capture_monotonic = time.monotonic()
-        frame.source_id = self.source_id
-        self.arrivals.append(frame.capture_monotonic)
-        self.frame = frame
+        with self.changed:
+            frame.capture_monotonic = time.monotonic()
+            frame.source_id = self.source_id
+            self.arrivals.append(frame.capture_monotonic)
+            self.frame = frame
+            self.changed.notify_all()
+
+    def wait_next(self, previous):
+        with self.changed:
+            self.changed.wait_for(lambda: self.frame is not previous or self.stop.is_set(), timeout=0.15)
 
     def statistics(self):
         now = time.monotonic()
+        frame = self.frame
         arrivals = tuple(t for t in tuple(self.arrivals) if now - t <= 5)
         return {
             "source_fps": self.source_fps,
             "capture_fps": (len(arrivals) - 1) / (arrivals[-1] - arrivals[0])
             if len(arrivals) > 1 and arrivals[-1] > arrivals[0] and now - arrivals[-1] < 1
             else 0.0
-            if self.frame
+            if frame
             else None,
-            "source_sequence": self.frame.sequence if self.frame else 0,
-            "frame_age_ms": max(0, (now - self.frame.capture_monotonic) * 1000) if self.frame else None,
+            "source_sequence": frame.sequence if frame else 0,
+            "frame_age_ms": max(0, (now - frame.capture_monotonic) * 1000) if frame else None,
         }
 
     def playback(self):
+        frame = self.frame
         return {
             "state": "ended" if self.ended else "paused" if self.paused else "playing",
-            "position": self.frame.position if self.frame else 0,
+            "position": frame.position if frame else 0,
             "duration": self.duration,
             "loop": self.loop,
-            "generation": self.generation,
+            "generation": self.generation + int(self.restart.is_set()),
             "source_id": self.source_id,
             "sampled_at": time.time(),
         }
@@ -197,21 +235,35 @@ class VideoHub:
             source.last_used = time.monotonic()
             if source.stop.is_set():
                 return None, "Đang chờ bộ giải mã cũ dừng"
-            if source.frame and (
-                time.time() - source.frame.timestamp < 10 or (kind == "file" and (source.paused or source.ended))
+            frame = source.frame
+            if (
+                frame
+                and not source.restart.is_set()
+                and (
+                    time.monotonic() - frame.capture_monotonic < 2
+                    or (kind == "file" and (source.paused or source.ended))
+                )
             ):
-                return source.frame, ""
+                return frame, ""
             return None, source.error or "Khung hình đã cũ; đang phục hồi kết nối"
 
-    def playback(self, camera_id, action=None):
+    def playback(self, camera_id, action=None, position=None):
         with self.lock:
             source = self.sources.get(camera_id + ":analysis")
             if not source or source.kind != "file":
                 return {"state": "idle", "position": 0, "duration": 0}
-            source.last_used = time.monotonic()
-            if action == "restart":
-                source.paused = False
-                source.restart.set()
+            if action:
+                source.last_used = time.monotonic()
+            if action in {"restart", "seek"}:
+                with source.changed:
+                    if action == "seek" and not 0 <= position < source.duration:
+                        raise ValueError("Mốc tua phải nằm trong thời lượng video")
+                    if action == "restart":
+                        source.paused = False
+                    source.seek_to = position if action == "seek" else 0.0
+                    source.frame = None
+                    source.restart.set()
+                    source.changed.notify_all()
             elif action:
                 source.paused = action == "pause"
             return source.playback()

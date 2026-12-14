@@ -44,6 +44,7 @@ def preview(camera_id: str, request: Request, user=Depends(current_user), db=Dep
     native = camera.source_kind == "file" and native_file(capture_args(camera, db, request.app.state.vault)[0])
     return {
         "transport": "native" if native else "jpeg-ws",
+        "file_fallback": camera.source_kind == "file" and not native,
         "media_url": f"/api/cameras/{camera_id}/media" if native else None,
     }
 
@@ -93,9 +94,10 @@ async def stream(ws: WebSocket, camera_id: str):
         "skipped_frames": 0,
     }
     runtime.preview.clients[client_id] = metrics
-    await ws.accept()
     checked, last, last_sent = time.monotonic(), None, 0.0
+    frame_fps = None
     try:
+        await ws.accept()
         while True:
             # No next frame is sent until the previous frame has been rendered.
             # Waiting clients cannot build an application-level image queue.
@@ -115,26 +117,27 @@ async def stream(ws: WebSocket, camera_id: str):
                     await ws.close(code=1008)
                     return
                 checked = now
+            # Pace only synthetic/over-fast sources; ordinary sources advance naturally.
+            if not native and last_sent and (kind == "demo" or not frame_fps or frame_fps > 30):
+                await asyncio.sleep(max(0, last_sent + 1 / 30 - time.monotonic()))
             frame, error = (
-                (demo_frame(time.time())[0], "")
-                if kind == "demo"
-                else await asyncio.to_thread(runtime.hub.get, camera_id + ":analysis", *args)
+                (demo_frame(time.time())[0], "") if kind == "demo" else runtime.hub.get(camera_id + ":analysis", *args)
             )
             if frame is None:
                 await ws.send_json({"error": error})
                 await asyncio.sleep(0.25)
                 continue
             key = (frame.source_id, frame.generation, frame.sequence)
-            deadline = time.monotonic() + 0.15
-            while not native and kind != "demo" and key == last and time.monotonic() < deadline:
-                await asyncio.sleep(0.005)
+            if not native and kind != "demo" and key == last:
+                with runtime.hub.lock:
+                    source = runtime.hub.sources.get(camera_id + ":analysis")
+                if source:
+                    await asyncio.to_thread(source.wait_next, frame)
                 frame, error = runtime.hub.get(camera_id + ":analysis", *args)
                 if frame is None:
-                    break
+                    await ws.send_json({"error": error})
+                    continue
                 key = (frame.source_id, frame.generation, frame.sequence)
-            if frame is None:
-                await ws.send_json({"error": error})
-                continue
             overlay = runtime.overlay.get(camera_id)
             metadata = {
                 "timestamp": frame.timestamp,
@@ -149,9 +152,10 @@ async def stream(ws: WebSocket, camera_id: str):
             }
             if native or key == last:
                 await ws.send_json(metadata)
-                await asyncio.sleep(0.1)
+                if native or kind == "demo":
+                    await asyncio.sleep(0.1)
                 continue
-            await asyncio.sleep(max(0, last_sent + 1 / 30 - now))
+            frame_fps = metadata["capture"].get("source_fps")
             # Cache belongs to the bounded source and disappears with it.
             with runtime.hub.lock:
                 source = runtime.hub.sources.get(camera_id + ":analysis")

@@ -47,6 +47,38 @@ def test_unobserved_gap_does_not_count_as_dwell():
     assert engine.process("cam", config, [ZONE], [person()], 20) == []
 
 
+def test_occlusion_only_protects_confirmed_tracks_and_visible_exit_resets():
+    engine, config = RuleEngine(), cfg(duration=1)
+
+    def step(at, *people):
+        return engine.process("cam", config, [ZONE], people, at)
+
+    pair = [person(), person(0.65, "second")]
+    assert not step(0, *pair)
+    assert len(step(1, *pair)) == 2
+    assert not step(1.1)
+    assert not step(1.25, *pair)
+    assert not step(1.3, person(1.1))
+    assert not step(1.4, *pair)
+    assert len(step(2.41, *pair)) == 1
+    assert not step(2.5)
+    assert not step(3, *pair)
+    assert len(step(4.1, *pair)) == 2
+
+
+def test_fast_crossing_and_missed_detection_do_not_invent_dwell():
+    engine, config = RuleEngine(), cfg(duration=1)
+    for at, tracks in [
+        (0, [person(0.1)]),
+        (0.2, [person(0.8)]),
+        (0.3, [person(1.2)]),
+        (0.4, [person()]),
+        (0.5, []),
+        (1.45, [person()]),
+    ]:
+        assert not engine.process("cam", config, [ZONE], tracks, at)
+
+
 @pytest.mark.parametrize("label", ["person", "bicycle", "motorcycle", "car", "bus", "truck"])
 def test_all_intrusions_one_second_without_rider_exemption(label):
     engine, config = RuleEngine(), cfg(target="all", duration=1)

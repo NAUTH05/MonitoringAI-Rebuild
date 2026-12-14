@@ -52,7 +52,7 @@ export function PreviewSurface({
             }
             c.getContext("2d")!.drawImage(image, 0, 0, c.width, c.height);
           }
-          if (frame)
+          if (frame && !frame.error)
             drawOverlay(o, frame, frame.position, boxes.current, zones.current);
           else {
             o.getContext("2d")!.clearRect(0, 0, o.width, o.height);
@@ -95,9 +95,15 @@ export function PreviewSurface({
           <span>{error}</span>
         </div>
       )}
+      {!error && stats?.fallback && (
+        <span className="fallback-note">JPEG dự phòng</span>
+      )}
       {debug && stats && (
         <output className="fps-debug">
-          Render {stats.render_fps.toFixed(1)} FPS ·{" "}
+          Nguồn {stats.source?.toFixed(1) ?? "—"} · đọc{" "}
+          {stats.capture?.toFixed(1) ?? "—"} · AI{" "}
+          {camera.runtime.cadence?.ai_fps?.toFixed(1) ?? "—"} · Render{" "}
+          {stats.render_fps.toFixed(1)} FPS ·{" "}
           {stats.frame_age_ms == null
             ? `lệch timeline ${stats.timeline_error_ms.toFixed(0)}`
             : `tuổi khung ${stats.frame_age_ms.toFixed(0)}`}{" "}

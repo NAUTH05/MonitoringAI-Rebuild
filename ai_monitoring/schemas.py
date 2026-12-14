@@ -87,7 +87,14 @@ class VideoImport(StrictModel):
 
 
 class PlaybackInput(StrictModel):
-    action: Literal["pause", "resume", "restart"]
+    action: Literal["pause", "resume", "restart", "seek"]
+    position: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def seek_position(self):
+        if (self.action == "seek") != (self.position is not None):
+            raise ValueError("Chỉ thao tác tua cần mốc thời gian")
+        return self
 
 
 class TelegramInput(StrictModel):

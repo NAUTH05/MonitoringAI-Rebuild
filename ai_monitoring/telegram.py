@@ -4,6 +4,7 @@ import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 from sqlalchemy import select
@@ -17,7 +18,8 @@ LEVELS = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 
 
 class TelegramError(Exception):
-    def __init__(self, message, retry=0, invalid=False, permanent=False):
+    def __init__(self, message, retry=0, invalid=False, permanent=False, uncertain=False):
+        self.uncertain = uncertain
         super().__init__(message)
         self.retry, self.invalid, self.permanent = retry, invalid, permanent
 
@@ -32,10 +34,12 @@ class TelegramClient:
                 "https://api.telegram.org/bot" + token + "/" + method, data=data or {}, files=files
             )
             payload = response.json()
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+            raise TelegramError("Không kết nối được với Telegram", retry=10) from None
         except (httpx.HTTPError, ValueError):
-            raise TelegramError("Không nhận được phản hồi hợp lệ từ Telegram", retry=10) from None
+            raise TelegramError("Không biết Telegram đã nhận tin hay chưa", uncertain=True) from None
         if not isinstance(payload, dict):
-            raise TelegramError("Phản hồi Telegram không đúng định dạng", retry=10)
+            raise TelegramError("Phản hồi Telegram không đúng định dạng", uncertain=True)
         if not payload.get("ok"):
             code = payload.get("error_code", response.status_code)
             if not isinstance(code, int):
@@ -46,11 +50,16 @@ class TelegramClient:
                 retry = max(1, min(86400, retry_after if isinstance(retry_after, int) else 30))
                 raise TelegramError("Telegram giới hạn tốc độ; đang chờ gửi lại", retry=retry)
             raise TelegramError(
-                "Telegram từ chối yêu cầu (" + str(code) + ")", invalid=code == 401, permanent=400 <= code < 500
+                "Telegram từ chối yêu cầu (" + str(code) + ")",
+                invalid=code == 401,
+                permanent=400 <= code < 500,
+                uncertain=not 400 <= code < 500,
             )
         result = payload.get("result")
-        if not isinstance(result, dict) or (method != "getMe" and not result.get("message_id")):
-            raise TelegramError("Telegram chưa xác nhận ID tin nhắn", retry=10)
+        if not isinstance(result, dict) or (
+            method != "getMe" and (type(result.get("message_id")) is not int or result["message_id"] <= 0)
+        ):
+            raise TelegramError("Telegram chưa xác nhận ID tin nhắn", uncertain=True)
         return result
 
     def close(self):
@@ -140,8 +149,12 @@ class TelegramDispatcher:
     def start(self):
         with self.db.session() as db:
             for delivery in db.scalars(select(TelegramDelivery).where(TelegramDelivery.status == "sending")):
-                delivery.status = "retry"
-                delivery.error = "Tiếp tục sau khi server dừng; phản hồi gửi trước đó có thể chưa được lưu"
+                delivery.status = "unknown"
+                if delivery.photo_id:
+                    delivery.video_status = "unknown"
+                elif delivery.photo_status != "failed":
+                    delivery.photo_status = "unknown"
+                delivery.error = "Server dừng khi đang gửi. Kiểm tra Telegram trước khi gửi lại."
         self.thread.start()
 
     def run(self):
@@ -190,17 +203,37 @@ class TelegramDispatcher:
             delivery.status = "sending"
             delivery.attempts += 1
             delivery_id, token = delivery.id, self.vault.decrypt(bot.token_secret)
-        phase = "photo" if not delivery.photo_id else "video"
+        phase = "video" if delivery.photo_id else "text" if delivery.photo_status == "failed" else "photo"
         try:
             stamp = datetime.fromtimestamp(event.start, timezone(timedelta(hours=7))).strftime(
                 "%d/%m/%Y %H:%M:%S UTC+7"
             )
             caption = f"Cảnh báo {event.module} · {event.severity}\n{event.camera_name}\n{stamp}\nBiển số: {event.plate or '—'}\nID: {event.id}"
             if phase == "photo":
-                path = evidence_path(self.directory, event.image, 10 * 1024**2)
-                content = path.read_bytes()
-                if not content.startswith(b"\xff\xd8\xff"):
-                    raise ValueError("Ảnh JPEG không hợp lệ")
+                name = event.image or ""
+                if name and (
+                    Path(name).name != name or (self.directory / name).resolve().parent != self.directory.resolve()
+                ):
+                    raise ValueError("Đường dẫn ảnh không hợp lệ")
+                try:
+                    path = evidence_path(self.directory, name, 10 * 1024**2)
+                    content = path.read_bytes()
+                    if not content.startswith(b"\xff\xd8\xff") or not content.endswith(b"\xff\xd9"):
+                        phase = "text"
+                except (OSError, ValueError):
+                    phase = "text"
+            if phase == "text":
+                with self.db.session() as db:
+                    saved = db.get(TelegramDelivery, delivery_id)
+                    saved.photo_status, saved.video_status = "failed", "not_requested"
+                self.client.call(
+                    token, "sendMessage", {"chat_id": delivery.chat_id, "text": caption + "\nKhông có ảnh hợp lệ."}
+                )
+                with self.db.session() as db:
+                    saved = db.get(TelegramDelivery, delivery_id)
+                    saved.status, saved.error = "text_only", "Đã gửi văn bản. Không có ảnh hợp lệ."
+                return
+            if phase == "photo":
                 request_epoch, request_clock = time.time(), time.perf_counter()
                 result = self.client.call(
                     token,
@@ -215,7 +248,10 @@ class TelegramDispatcher:
                 content = path.read_bytes()
                 if content[4:8] != b"ftyp":
                     raise ValueError("Clip MP4 không hợp lệ")
-                note = "\nClip lấy mẫu 2 FPS, không âm thanh" + ("; thiếu một phần ngữ cảnh" if clip.partial else "")
+                fps = event.details.get("clip_fps", 2)
+                note = f"\nClip lấy mẫu {fps} FPS, không âm thanh" + (
+                    "; thiếu một phần ngữ cảnh" if clip.partial else ""
+                )
                 request_epoch, request_clock = time.time(), time.perf_counter()
                 result = self.client.call(
                     token,
@@ -236,13 +272,19 @@ class TelegramDispatcher:
         except (TelegramError, ValueError, OSError) as error:
             with self.db.session() as db:
                 saved = db.get(TelegramDelivery, delivery_id)
-                retryable = isinstance(error, TelegramError) and not error.permanent and saved.attempts < 3
+                uncertain = isinstance(error, TelegramError) and error.uncertain
+                retryable = (
+                    isinstance(error, TelegramError) and not error.permanent and not uncertain and saved.attempts < 3
+                )
                 saved.error = (
                     str(error) if isinstance(error, (TelegramError, ValueError)) else "Không đọc được tệp bằng chứng"
                 )
                 saved.next_at = now + (error.retry if isinstance(error, TelegramError) and error.retry else 10)
-                saved.status = "retry" if retryable else "partial" if saved.photo_id else "failed"
-                setattr(saved, phase + "_status", "retry" if retryable else "failed")
+                saved.status = (
+                    "unknown" if uncertain else "retry" if retryable else "partial" if saved.photo_id else "failed"
+                )
+                if phase != "text":
+                    setattr(saved, phase + "_status", "unknown" if uncertain else "retry" if retryable else "failed")
                 if isinstance(error, TelegramError) and error.invalid:
                     bot = db.get(TelegramBot, saved.bot_id)
                     if bot:

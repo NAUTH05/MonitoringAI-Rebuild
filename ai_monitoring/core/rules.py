@@ -36,6 +36,7 @@ class RuleEngine:
         rule = REGISTRY[config.module]
         prefix = (camera_id, config.module)
         active = set()
+        visible = {track.id for track in tracks}
         signals = []
         if config.enabled and in_schedule(config.schedule, timestamp):
             params = rule.Params(**config.params)
@@ -56,7 +57,12 @@ class RuleEngine:
                     key = (*prefix, track.id, zone["id"])
                     active.add(key)
                     state = self.states.get(key)
-                    if state is None or timestamp - state["last"] > self.max_gap or state["version"] != config.version:
+                    if (
+                        state is None
+                        or timestamp - state["last"] > self.max_gap
+                        or state["version"] != config.version
+                        or (state.pop("missing", False) and timestamp - state["last"] >= 0.4)
+                    ):
                         state = {"since": timestamp, "last": timestamp, "fired": False, "version": config.version}
                         self.states[key] = state
                     state["last"] = timestamp
@@ -66,5 +72,19 @@ class RuleEngine:
                         signals.append(signal)
         for key in list(self.states):
             if key[:2] == prefix and key not in active:
+                state = self.states[key]
+                # Bridge a momentary lost detection only for an already confirmed intrusion.
+                # A visible exit or an incomplete dwell must always reset immediately.
+                if (
+                    config.module == "intrusion"
+                    and config.enabled
+                    and in_schedule(config.schedule, timestamp)
+                    and state["version"] == config.version
+                    and state["fired"]
+                    and key[2] not in visible
+                    and timestamp - state["last"] < 0.4
+                ):
+                    state["missing"] = True
+                    continue
                 del self.states[key]
         return signals

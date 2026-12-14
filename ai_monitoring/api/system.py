@@ -1,5 +1,7 @@
 import asyncio
 import shutil
+import subprocess
+import threading
 import time
 
 import psutil
@@ -11,6 +13,39 @@ from ..security import allowed, token_hash
 from .deps import current_user
 
 router = APIRouter(prefix="/api")
+
+
+class GPUStats:
+    """One short, on-demand query per refresh window, never on the capture thread."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.next_at = 0
+        self.value = None
+
+    def read(self):
+        with self.lock:
+            if time.monotonic() >= self.next_at:
+                self.next_at = time.monotonic() + 5
+                threading.Thread(target=self.refresh, daemon=True, name="gpu-stats").start()
+            return self.value
+
+    def refresh(self):
+        try:
+            output = subprocess.check_output(
+                ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=2,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            utilization, used, total = map(int, output.splitlines()[0].split(","))
+            self.value = {"percent": utilization, "vram_mib": used, "total_mib": total}
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            self.value = None
+
+
+gpu_stats = GPUStats()
 
 
 @router.get("/health")
@@ -25,7 +60,8 @@ def system(request: Request, user=Depends(current_user)):
     return {
         "worker_online": runtime.thread.is_alive() and time.time() - runtime.last_loop < 15,
         "worker_heartbeat": runtime.last_loop,
-        "cpu_percent": psutil.cpu_percent(),
+        "cpu_percent": psutil.cpu_percent(interval=0.05),
+        "gpu": gpu_stats.read(),
         "memory_percent": psutil.virtual_memory().percent,
         "disk_free_gb": round(disk.free / 1024**3, 1),
         "capture_limit": runtime.settings.capture_limit,

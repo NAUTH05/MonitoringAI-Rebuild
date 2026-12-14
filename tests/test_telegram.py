@@ -185,6 +185,40 @@ def test_incomplete_clip_is_partial_not_success(admin, app, transport):
     assert [m for m, _ in transport[0]] == ["getMe", "sendPhoto"]
 
 
+@pytest.mark.parametrize("missing", [True, False])
+def test_text_fallback_never_records_photo_success(admin, app, transport, missing):
+    calls, responses = transport
+    configured_bot(admin, app)
+    queued_event(app)
+    image = app.state.settings.data_dir / "evidence/sample.jpg"
+    if missing:
+        image.unlink()
+    else:
+        image.write_bytes(b"bad jpeg")
+    responses.append({"ok": False, "error_code": 429, "parameters": {"retry_after": 3}})
+    worker, now = app.state.runtime.telegram, time.time() + 1
+    worker.step(now)
+    worker.step(now + 4)
+    worker.step(now + 9)
+    with app.state.db.session() as db:
+        delivery = db.scalar(select(TelegramDelivery))
+        assert delivery.status == "text_only" and not delivery.photo_id and not delivery.video_id
+        assert delivery.photo_status == "failed" and delivery.photo_sent_at is None
+    assert [m for m, _ in calls] == ["getMe", "sendMessage", "sendMessage"]
+
+
+def test_ambiguous_response_stops_automatic_replay(admin, app, transport):
+    calls, responses = transport
+    configured_bot(admin, app)
+    queued_event(app)
+    responses.append({"ok": True, "result": {}})
+    worker, now = app.state.runtime.telegram, time.time() + 1
+    worker.step(now)
+    worker.step(now + 45)
+    assert [m for m, _ in calls] == ["getMe", "sendPhoto"]
+    assert admin.get("/api/telegram/deliveries").json()[0]["status"] == "unknown"
+
+
 def test_existing_delivery_schema_migrates_without_inventing_send_times(tmp_path):
     import sqlite3
 

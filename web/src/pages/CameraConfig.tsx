@@ -711,7 +711,8 @@ export default function CameraConfig() {
                 Luồng phụ<b>{camera.sub_display || "Dùng chung luồng chính"}</b>
               </span>
               <span>
-                Bằng chứng<b>Ảnh và clip lấy mẫu 2 FPS khi phát hiện sự kiện</b>
+                Bằng chứng
+                <b>Ảnh và clip H.264 lấy mẫu từ nguồn khi có sự kiện</b>
               </span>
             </div>
             <button onClick={() => setEdit(true)}>Chỉnh sửa thông tin</button>

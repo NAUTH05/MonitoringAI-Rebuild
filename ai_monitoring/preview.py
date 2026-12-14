@@ -9,7 +9,9 @@ from .video import jpeg
 def rate(times):
     recent = [t for t in tuple(times) if time.monotonic() - t <= 5]
     return (
-        (len(recent) - 1) / (recent[-1] - recent[0]) if len(recent) > 1 and time.monotonic() - recent[-1] < 1 else 0.0
+        (len(recent) - 1) / (recent[-1] - recent[0])
+        if len(recent) > 1 and recent[-1] > recent[0] and time.monotonic() - recent[-1] < 1
+        else 0.0
     )
 
 

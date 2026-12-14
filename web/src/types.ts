@@ -37,6 +37,8 @@ export interface CameraState {
     }[];
   };
   cadence?: {
+    inference_p50_ms?: number | null;
+    inference_p95_ms?: number | null;
     source_fps: number | null;
     capture_fps: number | null;
     ai_fps: number | null;
@@ -127,6 +129,7 @@ export interface CameraEvent {
 export interface System {
   worker_online: boolean;
   cpu_percent: number;
+  gpu?: { percent: number; vram_mib: number; total_mib: number };
   memory_percent: number;
   disk_free_gb: number;
   capture_limit: number;

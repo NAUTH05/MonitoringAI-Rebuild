@@ -133,12 +133,18 @@ class Runtime:
                 saved_config = session.get(ModuleConfig, (camera.id, config.module))
                 if not saved_config or saved_config.version != config.version:
                     return False
-        playback = self.hub.playback(camera.id) if camera.source_kind == "file" else None
-        return not playback or (
-            playback["state"] != "paused"
-            and playback.get("generation") == frame.generation
-            and playback.get("source_id") == frame.source_id
-        )
+        if camera.source_kind == "demo":
+            return True
+        with self.hub.lock:
+            source = self.hub.sources.get(camera.id + ":analysis")
+            return bool(
+                source
+                and not source.stop.is_set()
+                and not source.paused
+                and not source.restart.is_set()
+                and source.generation == frame.generation
+                and source.source_id == frame.source_id
+            )
 
     def invalidate(self, camera_id):
         with self.lock:
@@ -230,7 +236,7 @@ class Runtime:
                     else "simulated"
                     if camera.source_kind == "demo"
                     else "online"
-                    if captured.get("frame_age_ms") is not None and captured["frame_age_ms"] < 10000
+                    if captured.get("frame_age_ms") is not None and captured["frame_age_ms"] < 2000
                     else "idle",
                     last_frame_at=now - captured["frame_age_ms"] / 1000
                     if captured.get("frame_age_ms") is not None
@@ -246,6 +252,8 @@ class Runtime:
                                 source.stop.set()
                 self.rules.clear_camera(camera.id)
                 self.overlay.pop(camera.id, None)
+                if camera.id in self.clips.sources:
+                    self.clips.flush(camera_id=camera.id)
                 self.finish_events(camera.id, now)
                 continue
             started, started_mono = time.time(), time.monotonic()
@@ -260,30 +268,45 @@ class Runtime:
                     self.status[camera.id]["playback"] = playback
                     if playback["state"] == "paused" or (
                         playback["state"] == "ended"
-                        and (frame is None or self.last_frame.get(camera.id) == (frame.generation, frame.sequence))
+                        and (
+                            frame is None
+                            or self.last_frame.get(camera.id) == (frame.generation, frame.sequence, frame.source_id)
+                        )
                     ):
                         self.status[camera.id]["source"] = playback["state"]
+                        self.status[camera.id].pop("cadence", None)
+                        self.cadence.pop(camera.id, None)
+                        self.clips.flush(camera_id=camera.id)
                         self.rules.clear_camera(camera.id)
                         self.overlay.pop(camera.id, None)
                         self.finish_events(camera.id, now)
                         continue
                 if frame is None:
                     self.status[camera.id].update(source="connecting", error=error)
+                    self.status[camera.id].pop("cadence", None)
+                    self.cadence.pop(camera.id, None)
+                    self.trackers.pop(camera.id, None)
+                    self.clips.flush(camera_id=camera.id)
                     self.overlay.pop(camera.id, None)
                     self.rules.clear_camera(camera.id)
                     self.finish_events(camera.id, now)
                     continue
-                frame_key = (frame.generation, frame.sequence)
+                frame_key = (frame.generation, frame.sequence, frame.source_id)
                 previous = self.last_frame.get(camera.id)
-                if previous and frame.generation != previous[0]:
+                if previous and (frame.generation != previous[0] or frame.source_id != previous[2]):
                     self.rules.clear_camera(camera.id)
                     self.finish_events(camera.id, frame.timestamp)
                     self.trackers.pop(camera.id, None)
                     self.clips.flush(camera_id=camera.id)
+                    self.cadence.pop(camera.id, None)
                 if frame_key == previous:
                     self.status[camera.id].update(source="online", last_frame_at=frame.timestamp)
                     continue
                 self.last_frame[camera.id] = frame_key
+                with self.hub.lock:
+                    source = self.hub.sources.get(camera.id + ":analysis")
+                if source:
+                    self.clips.watch(camera.id, source)
                 try:
                     with self.outside_lock():
                         detections = (
@@ -317,6 +340,7 @@ class Runtime:
                 camera.id,
                 {
                     "times": deque(maxlen=120),
+                    "latencies": deque(maxlen=120),
                     "skipped_frames": 0,
                     "last_sequence": None,
                     "generation": frame.generation,
@@ -331,8 +355,13 @@ class Runtime:
                 times.popleft()
             measured = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 and times[-1] > times[0] else None
             source_stats = self.hub.statistics(camera.id)
+            if frame.source_id:
+                cadence["latencies"].append(self.detector.last_ms if hasattr(self.detector, "last_ms") else None)
+            observed = sorted(x for x in cadence["latencies"] if x is not None)
             timing = {
                 **source_stats,
+                "inference_p50_ms": round(observed[(len(observed) - 1) // 2], 2) if observed else None,
+                "inference_p95_ms": round(observed[(95 * len(observed) - 1) // 100], 2) if observed else None,
                 "ai_fps": measured,
                 "target_fps": camera.fps or None,
                 "fps_mode": "source" if camera.fps == 0 else "limit",
@@ -364,12 +393,12 @@ class Runtime:
                     for t in tracks
                 ],
             }
-            with self.outside_lock():
-                self.clips.observe(camera.id, frame)
-            if not self.current(camera, active, frame):
-                # A control/configuration change may have happened during JPEG encoding.
-                self.clips.flush(camera_id=camera.id)
-                continue
+            if camera.source_kind == "demo":
+                with self.outside_lock():
+                    self.clips.observe(camera.id, frame)
+                if not self.current(camera, active, frame):
+                    self.clips.flush(camera_id=camera.id)
+                    continue
             self.did_work = True
             self.bench.frame(
                 camera,
@@ -475,7 +504,10 @@ class Runtime:
             session.flush()
             enqueue(session, event)
         self.bench.event(camera.id, event_id, frame, time.time(), confirmed)
-        self.clips.request(event_id, camera.id, frame.timestamp)
+        if frame.source_id:
+            with self.outside_lock():
+                self.clips.seed(camera.id, frame)
+        self.clips.request(event_id, camera.id, frame.timestamp, frame)
         if signal.event_type != "plate_read":
             self.open_events[key] = (event_id, signal.start, frame.timestamp)
 
