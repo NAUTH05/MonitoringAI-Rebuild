@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus, Send, ShieldCheck } from "lucide-react";
 import { api, moduleLabels, time, write } from "../api";
 import { useResource } from "../hooks";
+import { useApp } from "../App";
 import { Badge, Empty, ErrorBox, Modal } from "../components";
 import type { Camera } from "../types";
 
@@ -223,6 +224,7 @@ function BotForm({
 }
 
 export default function TelegramPage() {
+  const { system } = useApp();
   const {
     data: bots,
     error,
@@ -295,6 +297,13 @@ export default function TelegramPage() {
           <span className="eyebrow">KÊNH CẢNH BÁO</span>
           <h1>Telegram</h1>
           <p>Gửi ảnh và clip bằng chứng tới những đích nhận đã cấu hình.</p>
+          {system?.telegram_worker_online != null && (
+            <Badge tone={system.telegram_worker_online ? "success" : "danger"}>
+              {system.telegram_worker_online
+                ? "Hàng đợi đang chạy"
+                : "Hàng đợi đã dừng"}
+            </Badge>
+          )}
         </div>
         <button className="primary" onClick={() => setEdit(null)}>
           <Plus size={17} />
@@ -337,6 +346,10 @@ export default function TelegramPage() {
                 "Chưa chọn cảnh báo"}
             </p>
             <ErrorBox message={bot.error} />
+            <p>
+              Chỉ gửi từ mức <b>{bot.min_severity}</b> · Chống lặp{" "}
+              {bot.cooldown} giây
+            </p>
             <div className="toolbar-actions">
               <button disabled={!!busy} onClick={() => setEdit(bot)}>
                 Cấu hình

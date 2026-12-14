@@ -23,6 +23,7 @@ def main():
     parser.add_argument("--source-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8112)
+    parser.add_argument("--stop-file", type=Path, help="Stop cleanly when this run-specific marker appears")
     parser.add_argument("--capture-limit", type=int, default=2)
     parser.add_argument("--detector-config", default="models/detector.json")
     parser.add_argument("--provider", default="CUDAExecutionProvider")
@@ -144,7 +145,23 @@ def main():
 
     # Must precede the frontend catch-all; benchmark routes stay in this process.
     app.router.routes.insert(0, app.router.routes.pop())
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    server = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning", timeout_graceful_shutdown=12)
+    )
+    if args.stop_file:
+
+        def watch():
+            while not args.stop_file.exists():
+                time.sleep(0.2)
+            server.should_exit = True
+
+        threading.Thread(target=watch, daemon=True).start()
+    from ai_monitoring import cli
+
+    if hasattr(cli, "run_server"):
+        cli.run_server(server)
+    else:
+        server.run()
 
 
 if __name__ == "__main__":

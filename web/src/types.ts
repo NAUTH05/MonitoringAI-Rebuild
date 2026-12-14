@@ -128,6 +128,7 @@ export interface CameraEvent {
 }
 export interface System {
   worker_online: boolean;
+  telegram_worker_online?: boolean;
   cpu_percent: number;
   gpu?: { percent: number; vram_mib: number; total_mib: number };
   memory_percent: number;

@@ -8,7 +8,7 @@ from test_api import module_body
 
 from ai_monitoring.core.types import Track
 from ai_monitoring.db import Event, EvidenceClip, ModuleConfig
-from ai_monitoring.video import Source, demo_frame
+from ai_monitoring.video import Frame, Source, demo_frame
 
 
 @pytest.fixture
@@ -218,6 +218,44 @@ def test_real_h264_clip_generation_and_authenticated_range_download(admin, app, 
         cap.release()
         clip.path = "../secret.key"
     assert admin.get(detail["video_url"]).status_code == 410
+
+
+def test_source_clip_encodes_distinct_samples_and_excludes_seek_frames(app):
+    recorder = app.state.runtime.clips
+    with app.state.db.session() as db:
+        event = Event(
+            dedup_key="clip-source",
+            camera_id="a",
+            camera_name="File",
+            module="intrusion",
+            event_type="intrusion",
+            start=10,
+            config_version=1,
+        )
+        db.add(event)
+        db.flush()
+        event_id = event.id
+    for i in range(65):
+        frame = Frame(np.full((72, 128, 3), 3 * i, dtype=np.uint8), 7 + i / 8, i, source_id="first")
+        recorder.observe("a", frame)
+        if i == 24:
+            recorder.request(event_id, "a", 10, frame)
+    recorder.observe("a", Frame(np.zeros((72, 128, 3), dtype=np.uint8), 14, 100, generation=1, source_id="first"))
+    recorder.flush(16)
+    wait_until(lambda: recorder.jobs == 0, timeout=10)
+    with app.state.db.session() as db:
+        saved = db.get(Event, event_id)
+        assert saved.clip_status == "ready" and saved.details["clip_unique_samples"] == 65
+        assert saved.details["clip_started_at"] == 7 and saved.details["clip_observed_until"] == 15
+        cap = cv2.VideoCapture(str(recorder.directory / db.get(EvidenceClip, event_id).path))
+        try:
+            assert cap.get(cv2.CAP_PROP_FPS) == 8
+            colors = []
+            while (read := cap.read())[0]:
+                colors.append(read[1].mean())
+            assert len(colors) == 65 and colors[-1] - colors[0] > 175
+        finally:
+            cap.release()
 
 
 def test_alert_burst_shares_one_real_clip_per_camera(admin, app):

@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 import json
 import os
 import threading
@@ -8,6 +9,16 @@ import uvicorn
 from dotenv import load_dotenv
 
 from .control import owns, paths
+
+
+def run_server(server):
+    # On Windows a cancelled media Range request can strand a Proactor socket
+    # during shutdown (WinError 10054). All subprocess work runs in threads.
+    if os.name == "nt":
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(server.serve())
+    else:
+        server.run()
 
 
 def main():
@@ -49,7 +60,7 @@ def main():
     watcher = threading.Thread(target=watch, daemon=True, name="stop-signal")
     watcher.start()
     try:
-        server.run()
+        run_server(server)
     finally:
         finished.set()
         record.unlink(missing_ok=True)

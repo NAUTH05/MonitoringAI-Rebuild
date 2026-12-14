@@ -59,6 +59,7 @@ def system(request: Request, user=Depends(current_user)):
     disk = shutil.disk_usage(request.app.state.settings.data_dir)
     return {
         "worker_online": runtime.thread.is_alive() and time.time() - runtime.last_loop < 15,
+        "telegram_worker_online": runtime.telegram.thread.is_alive(),
         "worker_heartbeat": runtime.last_loop,
         "cpu_percent": psutil.cpu_percent(interval=0.05),
         "gpu": gpu_stats.read(),

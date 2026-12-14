@@ -115,7 +115,7 @@ def test(bot_id: str, request: Request, user=Depends(current_user), db=Depends(s
             )
             delivery.status = "sent"
         except TelegramError as error:
-            delivery.status, delivery.error = "failed", str(error)
+            delivery.status, delivery.error = "unknown" if error.uncertain else "failed", str(error)
         db.add(delivery)
         outcomes.append({"chat_id": chat_id, "status": delivery.status, "error": delivery.error or ""})
     audit(db, user, "telegram_test", bot.id)

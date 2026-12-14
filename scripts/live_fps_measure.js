@@ -1,7 +1,8 @@
 // playwright-cli run-code: samples real canvas draws for 20 seconds.
 // Use only with the isolated live_fps_server.py on port 8112.
 async (page) => {
-  await page.request.get("http://127.0.0.1:8112/qa/metrics"); // Reset interval samples.
+  const initial = await (await page.request.get("http://127.0.0.1:8112/qa/metrics")).json();
+  const before = await (await page.request.get("http://127.0.0.1:8112/api/system")).json();
   await page.evaluate(() => {
     window.__bench = {draws: [], requests: [], decodes: []};
     if (!window.__instrumented) {
@@ -36,10 +37,11 @@ async (page) => {
     }
     window.__bench.start = performance.now();
   });
-  const snapshots = [];
+  const snapshots = [], observations = [];
   for (let i = 0; i < 20; i++) {
     await page.waitForTimeout(1000);
     snapshots.push(await (await page.request.get("http://127.0.0.1:8112/qa/metrics")).json());
+    observations.push((await (await page.request.get("http://127.0.0.1:8112/api/system")).json()).overlays);
   }
   return {
     data: await page.evaluate(() => ({...window.__bench, seconds: (performance.now() - window.__bench.start) / 1000,
@@ -48,7 +50,8 @@ async (page) => {
       nativeDecoders: document.querySelectorAll("body > video").length,
       errors: [...document.querySelectorAll(".video-cover")].map(el => el.textContent)
     })),
-    snapshots,
+    snapshots, observations, before, initialCapture: initial.capture,
+    browser: page.context().browser().version(),
     system: await (await page.request.get("http://127.0.0.1:8112/api/system")).json()
   };
 }

@@ -17,6 +17,19 @@ from ai_monitoring.runtime import Runtime
 from ai_monitoring.settings import Settings
 
 
+def test_tracker_keeps_two_ids_across_short_gap_and_expires_after_absence():
+    tracker = CentroidTracker()
+
+    def at(x):
+        return Track("", "person", (x, 0.3, x + 0.08, 0.6))
+
+    left, right = tracker.update([at(0.2), at(0.7)], 0)
+    assert left.id != right.id
+    tracker.update([], 0.12)
+    assert [t.id for t in tracker.update([at(0.65), at(0.29)], 0.24)] == [right.id, left.id]
+    assert tracker.update([at(0.29)], 2.1)[0].id not in {left.id, right.id}
+
+
 def test_custom_model_names_mapping_fp16_letterbox_and_class_aware_nms(monkeypatch, tmp_path):
     model = tmp_path / "custom.onnx"
     model.write_bytes(b"test fixture only")

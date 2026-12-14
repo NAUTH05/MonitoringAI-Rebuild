@@ -63,7 +63,8 @@ class Source:
                 cap = cv2.VideoCapture(
                     self.url,
                     cv2.CAP_FFMPEG,
-                    [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 4000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 4000],
+                    # A join between IDR frames may wait through a full 10 s GOP.
+                    [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 4000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 12000],
                 )
                 reported = cap.get(cv2.CAP_PROP_FPS)
                 self.source_fps = reported if math.isfinite(reported) and reported > 0 else None
@@ -291,8 +292,9 @@ class VideoHub:
             self.sources.clear()
         for source in sources:
             source.stop.set()
+        deadline = time.monotonic() + 12.5
         for source in sources:
-            source.thread.join(timeout=5)
+            source.thread.join(timeout=max(0, deadline - time.monotonic()))
 
 
 def demo_frame(timestamp):
