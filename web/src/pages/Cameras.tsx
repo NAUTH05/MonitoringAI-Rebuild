@@ -426,6 +426,11 @@ export default function Cameras() {
                     </td>
                     <td>
                       {sourceLabels[c.runtime.source] || c.runtime.source}
+                      {c.runtime.gateway_error && (
+                        <small className="danger-text">
+                          {c.runtime.gateway_error}
+                        </small>
+                      )}
                     </td>
                     <td>
                       {c.zones.length} vùng ·{" "}

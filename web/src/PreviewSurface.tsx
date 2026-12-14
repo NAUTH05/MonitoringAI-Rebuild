@@ -62,6 +62,7 @@ export function PreviewSurface({
             lastStats = performance.now();
             setStats(measured);
             if (root.current) {
+              root.current.dataset.transport = measured.transport;
               root.current.dataset.renderFps = measured.render_fps.toFixed(2);
               root.current.dataset.frameAgeMs =
                 measured.frame_age_ms?.toFixed(1) ?? "unmeasured";
@@ -100,14 +101,16 @@ export function PreviewSurface({
       )}
       {debug && stats && (
         <output className="fps-debug">
-          Nguồn {stats.source?.toFixed(1) ?? "—"} · đọc{" "}
+          {stats.transport} · Nguồn {stats.source?.toFixed(1) ?? "—"} · đọc{" "}
           {stats.capture?.toFixed(1) ?? "—"} · AI{" "}
           {camera.runtime.cadence?.ai_fps?.toFixed(1) ?? "—"} · Render{" "}
           {stats.render_fps.toFixed(1)} FPS ·{" "}
-          {stats.frame_age_ms == null
-            ? `lệch timeline ${stats.timeline_error_ms.toFixed(0)}`
-            : `tuổi khung ${stats.frame_age_ms.toFixed(0)}`}{" "}
-          ms · drop {stats.dropped_frames}
+          {stats.transport === "native"
+            ? `lệch timeline ${stats.timeline_error_ms.toFixed(0)} ms`
+            : stats.frame_age_ms == null
+              ? "tuổi khung —"
+              : `${stats.transport === "webrtc" ? "nhận → vẽ" : "tuổi khung"} ${stats.frame_age_ms.toFixed(0)} ms`}{" "}
+          · drop {stats.dropped_frames}
         </output>
       )}
     </div>

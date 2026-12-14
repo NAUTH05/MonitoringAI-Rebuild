@@ -55,7 +55,7 @@ def validate_source(url: str):
         raise ValueError("Cổng RTSP không hợp lệ") from None
     if parsed.scheme not in {"rtsp", "rtsps"} or not parsed.hostname:
         raise ValueError("Nguồn camera phải là địa chỉ RTSP hoặc RTSPS hợp lệ")
-    if any(c in url for c in "\r\n\x00"):
+    if "#" in url or any(c.isspace() or ord(c) < 32 for c in url):
         raise ValueError("Địa chỉ camera không hợp lệ")
     return url
 
@@ -69,7 +69,7 @@ def redacted_url(url):
         host = "[" + host + "]"
     if parsed.port:
         host += ":" + str(parsed.port)
-    return urlunsplit((parsed.scheme, host, parsed.path, "", ""))
+    return urlunsplit((parsed.scheme, host, "", "", ""))
 
 
 def require_role(user, *roles):

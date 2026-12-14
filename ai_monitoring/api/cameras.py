@@ -27,6 +27,9 @@ def camera_out(camera, request):
     vault = request.app.state.vault
     file = file_config(camera, vault) if camera.source_kind == "file" else {}
     runtime = dict(request.app.state.runtime.status.get(camera.id, {"source": "pending", "modules": {}}))
+    gateway = request.app.state.runtime.gateway
+    if camera.enabled and camera.source_kind == "rtsp" and gateway.settings.gateway_enabled:
+        runtime["gateway_error"] = gateway.issues.get(camera.id, "") or gateway.error
     if not camera.enabled:
         runtime["source"] = "disabled"
     if file:
@@ -114,6 +117,9 @@ def add_camera(body: CameraInput, request: Request, user=Depends(current_user), 
             )
         )
     audit(db, user, "camera_create", camera.id, source_kind=camera.source_kind)
+    db.commit()
+    if camera.source_kind == "rtsp":
+        request.app.state.runtime.gateway.changed.set()
     return camera_out(camera, request)
 
 
@@ -127,6 +133,7 @@ def edit_camera(camera_id: str, body: CameraInput, request: Request, user=Depend
     require_role(user, "admin")
     with request.app.state.runtime.lock:
         result = update_camera(camera_id, body, request, user, db)
+    request.app.state.runtime.gateway.changed.set()
     request.app.state.runtime.invalidate(camera_id)
     return result
 
@@ -171,6 +178,7 @@ def toggle(camera_id: str, body: CameraToggle, request: Request, user=Depends(cu
             db.commit()
             changed = True
     if changed:
+        request.app.state.runtime.gateway.changed.set()
         request.app.state.runtime.invalidate(camera_id)
     return camera_out(camera, request)
 
@@ -193,6 +201,7 @@ def remove(
         db.delete(camera)
         audit(db, user, "camera_delete", camera_id, name=camera.name, history_preserved=True)
         db.commit()
+    request.app.state.runtime.gateway.changed.set()
     request.app.state.runtime.invalidate(camera_id)
     return {"ok": True, "history_preserved": True}
 
@@ -205,7 +214,10 @@ def playback(camera_id: str, body: PlaybackInput, request: Request, user=Depends
         camera = find_camera(db, user, camera_id)
         if not camera.enabled or camera.source_kind != "file":
             raise HTTPException(409, "Chỉ điều khiển phát khi nguồn video file đang bật")
-        runtime.hub.get(camera_id + ":analysis", *capture_args(camera, db, request.app.state.vault))
+        runtime.hub.get(
+            camera_id + ":analysis",
+            *capture_args(camera, db, request.app.state.vault, request.app.state.runtime.gateway),
+        )
         try:
             result = runtime.hub.playback(camera_id, body.action, body.position)
         except ValueError as error:
@@ -329,7 +341,8 @@ def snapshot_frame(camera_id, request, user, db):
         frame, _ = demo_frame(time.time())
     else:
         frame, error = request.app.state.runtime.hub.get(
-            camera_id + ":analysis", *capture_args(camera, db, request.app.state.vault)
+            camera_id + ":analysis",
+            *capture_args(camera, db, request.app.state.vault, request.app.state.runtime.gateway),
         )
         if frame is None:
             raise HTTPException(503, error)
@@ -358,7 +371,7 @@ def probe_source(camera_id, request, user, db):
     if camera.source_kind == "demo":
         return {"state": "simulated", "message": "Nguồn mô phỏng; không phải kiểm tra camera thật"}
     frame, error = request.app.state.runtime.hub.get(
-        camera_id + ":analysis", *capture_args(camera, db, request.app.state.vault)
+        camera_id + ":analysis", *capture_args(camera, db, request.app.state.vault, request.app.state.runtime.gateway)
     )
     return {
         "state": "online" if frame else "connecting",

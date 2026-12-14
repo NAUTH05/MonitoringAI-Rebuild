@@ -13,6 +13,7 @@ from .benchmark import BenchRecorder
 from .core.rules import RuleEngine, in_schedule
 from .db import Camera, Event, ExportJob, ModuleConfig, User, uid
 from .evidence import ClipRecorder
+from .gateway import Gateway
 from .inference import CentroidTracker, OnnxDetectors, PlateReader, YoloOnnx, associate_riders
 from .media import capture_args
 from .modules import REGISTRY
@@ -32,6 +33,7 @@ def safe_csv(value):
 class Runtime:
     def __init__(self, db, settings, vault):
         self.db, self.settings, self.vault = db, settings, vault
+        self.gateway = Gateway(settings, db, vault)
         self.hub = VideoHub(settings.capture_limit)
         self.preview = PreviewMetrics()
         self.lock = threading.RLock()
@@ -230,13 +232,14 @@ class Runtime:
                 self.cadence.pop(camera.id, None)
                 self.status[camera.id].pop("cadence", None)
                 captured = self.hub.statistics(camera.id)
+                viewing = any(c.get("render_fps", 0) > 0 for c in self.preview.statistics(camera.id)["clients"])
                 self.status[camera.id].update(
                     source="disabled"
                     if not camera.enabled
                     else "simulated"
                     if camera.source_kind == "demo"
                     else "online"
-                    if captured.get("frame_age_ms") is not None and captured["frame_age_ms"] < 2000
+                    if viewing or (captured.get("frame_age_ms") is not None and captured["frame_age_ms"] < 2000)
                     else "idle",
                     last_frame_at=now - captured["frame_age_ms"] / 1000
                     if captured.get("frame_age_ms") is not None
@@ -256,12 +259,15 @@ class Runtime:
                     self.clips.flush(camera_id=camera.id)
                 self.finish_events(camera.id, now)
                 continue
+            if self.gateway.pending(camera):
+                self.status[camera.id]["source"] = "connecting"
+                continue
             started, started_mono = time.time(), time.monotonic()
             if camera.source_kind == "demo":
                 frame, tracks = demo_frame(now)
             else:
                 with self.db.session() as session:
-                    args = capture_args(camera, session, self.vault)
+                    args = capture_args(camera, session, self.vault, self.gateway)
                 frame, error = self.hub.get(camera.id + ":analysis", *args)
                 playback = self.hub.playback(camera.id) if camera.source_kind == "file" else None
                 if playback:
@@ -374,6 +380,7 @@ class Runtime:
                 cadence=timing,
             )
             self.overlay[camera.id] = {
+                "camera_id": camera.id,
                 "timestamp": frame.timestamp,
                 "sequence": frame.sequence,
                 "generation": frame.generation,
@@ -608,6 +615,7 @@ class Runtime:
         self.stop.set()
         if self.thread.is_alive():
             self.thread.join(timeout=12)
+        self.gateway.close()
         self.hub.close()
         self.bench.close()
         self.clips.close()

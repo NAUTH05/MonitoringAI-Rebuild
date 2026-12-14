@@ -624,6 +624,9 @@ export default function CameraConfig() {
           Kiểm tra nguồn
         </button>
       </div>
+      {camera.runtime.gateway_error && (
+        <div className="notice">{camera.runtime.gateway_error}</div>
+      )}
       {probe && <div className="notice">{probe}</div>}
       <CameraActions
         camera={camera}

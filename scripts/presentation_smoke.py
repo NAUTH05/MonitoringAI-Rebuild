@@ -41,6 +41,8 @@ def main():
                 for key in ["worker_online", "telegram_worker_online"]:
                     check(system.get(key), key)
                 check(system["model"]["detector_loaded"], "ONNX")
+                if system.get("gateway", {}).get("enabled"):
+                    check(system["gateway"]["ready"], "go2rtc")
                 for cid in args.camera_id or []:
                     cam = system["cameras"].get(cid, {})
                     check(

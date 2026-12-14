@@ -43,7 +43,9 @@ def file_config(camera, vault):
     return json.loads(vault.decrypt(camera.main_secret))
 
 
-def capture_args(camera, db, vault):
+def capture_args(camera, db, vault, gateway=None):
+    if gateway and (url := gateway.restream(camera)):
+        return (url, "rtsp", False)
     if camera.source_kind != "file":
         return (vault.decrypt(camera.sub_secret or camera.main_secret), "rtsp", False)
     config = file_config(camera, vault)

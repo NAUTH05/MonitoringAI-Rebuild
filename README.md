@@ -2,7 +2,7 @@
 
 Ứng dụng giám sát camera chạy local, một kho mã nguồn chia module AI. Mục tiêu phần cứng ban đầu: RTX 3050 Laptop 4 GB VRAM.
 
-Cập nhật: **05/12/2026 — bản 0.2.0, bổ sung detector ONNX**: nhận diện người/xe không cần OCR, nguồn video có sẵn, bật/tắt và xoá camera, giao diện tối, clip sự kiện và Telegram. Chưa hoàn tất toàn bộ P0 của kế hoạch.
+**14/12/2026** · Live View RTSP hỗ trợ go2rtc tùy chọn. Xem [cài đặt, chạy và khôi phục](docs/PRESENTATION_READINESS.md), [số đo trên Chrome](reports/presentation-readiness/test-results.md) và [đối chiếu hai phiên bản](docs/REBUILD_VS_ORIGINAL_PRESENTATION.md).
 
 ## Khởi chạy trên máy hiện tại
 
@@ -61,7 +61,7 @@ Cài lại môi trường từ các tệp khóa:
 
 Hỗ trợ MP4, AVI, MKV, MOV, WEBM và M4V khi codec giải mã được; nên dùng MP4/H.264. Tải lên giới hạn 2 GB, lưu tại `var/videos/`. Nhập đường dẫn chỉ tham chiếu file gốc, không sao chép và không xoá file khi xoá camera; file phải còn tồn tại ở vị trí đó. Không nhận URL hoặc đường dẫn mạng UNC. Thư viện video chỉ dành cho quản trị viên.
 
-Bộ giải mã phát theo timestamp gốc. **FPS AI = 0** mặc định bám theo nguồn, không có trần cố định 15 FPS; số dương là giới hạn do người dùng chọn cho từng camera. Trang Hệ thống hiển thị FPS nguồn/thu/AI thực đo và khung chưa xử lý khi quá tải. Preview hiện vẫn là JPEG cập nhật định kỳ, không có âm thanh. RTSP và video file dùng chung hạn mức mặc định **hai bộ giải mã**, không tăng thêm tải model cho mỗi loại nguồn. Phát lại, bật lại camera, sửa cấu hình camera hoặc khởi động lại server sẽ bắt đầu từ đầu; nguồn không được sử dụng có thể được thu hồi sau 20 giây. Khi hết file, hình cuối được giữ lại; có thể phát lại hoặc chọn phát lặp.
+Bộ giải mã phát theo timestamp gốc. **FPS AI = 0** mặc định bám theo nguồn, không có trần cố định 15 FPS; số dương là giới hạn do người dùng chọn cho từng camera. Trang Hệ thống hiển thị FPS nguồn/thu/AI thực đo và khung chưa xử lý khi quá tải. MP4/H.264 tương thích phát trực tiếp trên trình duyệt. RTSP qua go2rtc ưu tiên WebRTC trên máy local, sau đó MSE và cuối cùng là JPEG qua WebSocket. VideoHub dùng chung hạn mức mặc định **hai bộ giải mã** cho AI, ảnh xem trước và nguồn file. Xem RTSP qua WebRTC/MSE không cần mở thêm bộ giải mã Python. Phát lại, bật lại camera, sửa cấu hình camera hoặc khởi động lại server sẽ bắt đầu từ đầu; nguồn không được sử dụng có thể được thu hồi sau 20 giây. Khi hết file, hình cuối được giữ lại; có thể phát lại hoặc chọn phát lặp.
 
 Video file mặc định chạy thật, tạo sự kiện vận hành và có thể tự gửi Telegram theo cấu hình bot, giống RTSP. Module đã bật chạy ngay khi khởi động server, không cần mở preview. Chỉ camera mô phỏng luôn được đánh dấu thử. Cấu hình file cũ được chuyển một lần sang chạy thật/FPS nguồn, có audit; sự kiện thử lịch sử giữ nguyên. Thời gian sự kiện là thời gian phân tích trên server, không suy đoán ngày quay gốc. `details.video_position` lưu số giây trong file và `details.video_generation` phân biệt lượt phát để tra cứu; tạm dừng/phát lại/phát lặp sẽ kết thúc trạng thái quy tắc cũ.
 
@@ -71,9 +71,9 @@ Video file mặc định chạy thật, tạo sự kiện vận hành và có th
 
 Quản trị viên mở **Telegram** và thực hiện: thêm bot/token → lưu → kiểm tra token → điền Chat ID → chọn camera, module, mức độ và thời gian chống lặp → gửi tin kiểm tra nếu cần → bật tự động. Token được mã hoá trong DB và không trả lại cho trình duyệt. Đổi token phải kiểm tra lại. Người nhận cần mở bot hoặc thêm bot vào nhóm và cấp quyền gửi; Chat ID được nhập thủ công. Nút gửi thử có xác nhận và gửi tin nhắn kiểm tra kết nối tới các đích đã chọn.
 
-Cảnh báo vận hành gửi ảnh trước, rồi gửi clip bằng tệp đính kèm; có hàng đợi DB, trạng thái riêng cho ảnh/video, chống lặp và thử lại khi bị giới hạn tốc độ. Khi đã xác nhận gửi ảnh, lỗi video không làm gửi lại ảnh. Thiếu clip được báo gửi một phần. Sự kiện chạy thử và mô phỏng không tự gửi ra ngoài; video file vận hành được gửi theo phạm vi bot đã bật. Nếu mất phản hồi hoặc server dừng trước khi lưu xác nhận, lần thử lại có thể tạo tin trùng; không bảo đảm gửi đúng một lần tuyệt đối.
+Cảnh báo vận hành gửi ảnh trước, rồi gửi clip bằng tệp đính kèm; có hàng đợi DB, trạng thái riêng cho ảnh/video, chống lặp và thử lại khi bị giới hạn tốc độ. Khi đã xác nhận gửi ảnh, lỗi video không làm gửi lại ảnh. Thiếu clip được báo gửi một phần. Sự kiện chạy thử và mô phỏng không tự gửi ra ngoài; video file vận hành được gửi theo phạm vi bot đã bật. Nếu thiếu ảnh hợp lệ, bot có thể gửi văn bản. Khi chưa xác định Telegram đã nhận tin hay chưa, kiểm tra trạng thái `unknown` và đối chiếu với nhóm nhận trước khi thử lại.
 
-Clip MP4/H.264 lấy mẫu **2 FPS, tối đa 640×360, không âm thanh**, mục tiêu khoảng 3 giây trước và 5 giây sau sự kiện, lấy từ các khung hình AI đã xử lý. Khung hình thưa, khởi động nguồn, dừng camera hoặc hết file có thể làm thiếu ngữ cảnh; UI và tin Telegram ghi rõ clip thiếu một phần. Hàng đợi giới hạn bốn clip và một tác vụ mã hoá đồng thời. Đây chưa phải lưu video gốc liên tục. FFmpeg được đóng gói qua `imageio-ffmpeg`, không cần cài hệ thống riêng.
+Clip MP4/H.264 lấy mẫu từ nguồn video thật ở **8 FPS, tối đa 640×360, không âm thanh**, mục tiêu khoảng 3 giây trước và 5 giây sau sự kiện. Nguồn mô phỏng dùng 2 FPS. Khung hình thưa, khởi động nguồn, dừng camera hoặc hết file có thể làm thiếu ngữ cảnh; UI và tin Telegram ghi rõ clip thiếu một phần. Các sự kiện gần nhau của cùng nguồn có thể dùng chung clip để giảm tải mã hóa. Đây chưa phải lưu video gốc liên tục. FFmpeg được đóng gói qua `imageio-ffmpeg`, không cần cài hệ thống riêng.
 
 Workflow Telegram tham khảo từ dự án `C:\Work\PROJECTS\monitoringAI`; xem [đối chiếu workflow](docs/reference/2026-12-05-telegram-workflow.md).
 
@@ -81,7 +81,7 @@ Workflow Telegram tham khảo từ dự án `C:\Work\PROJECTS\monitoringAI`; xem
 
 - Tạo tài khoản ban đầu, đăng nhập bằng phiên cookie HttpOnly, CSRF và ba vai trò; phạm vi camera được chọn rỗng không cấp quyền nào.
 - Thêm/sửa/xoá, bật/tắt camera; mã hoá nguồn RTSP và đường dẫn video; import/upload, phát lặp và điều khiển video local.
-- Kiểm tra nguồn đã lưu; preview JPEG dùng nguồn giải mã chung, giới hạn đồng thời và dừng nguồn khi tắt/xoá.
+- Kiểm tra nguồn đã lưu, đồng bộ RTSP khi sửa, tắt hoặc xóa camera. Xem FPS hiển thị và trạng thái gateway ở Hệ thống.
 - Lưới 1/4/9/16 ô **theo trang**, truy cập được toàn bộ camera, tìm kiếm, đổi thứ tự và lưu bố cục theo tài khoản.
 - Vẽ vùng/vạch/làn và hướng; kiểm tra hình học và vùng đang được module sử dụng.
 - Module riêng cho phát hiện người/xe, xâm nhập, dừng đỗ, ngược chiều và tổng hợp lượt đọc biển; schema form, lịch UTC+7 qua đêm, chạy thử và phiên bản cấu hình có ACK từ worker.
@@ -93,7 +93,7 @@ Workflow Telegram tham khảo từ dự án `C:\Work\PROJECTS\monitoringAI`; xem
 
 ## Phần chưa hoàn tất
 
-- WebRTC/HLS, preview đủ FPS và clip từ video gốc; preview hiện là **ảnh JPEG cập nhật định kỳ**, clip bằng chứng lấy mẫu 2 FPS.
+- WebRTC xuyên NAT, HLS, chuyển mã H.265 tự động và ghi nguyên luồng liên tục.
 - Ground truth độc lập, chất lượng AI tại hiện trường, model phân loại tư thế/rider chuyên biệt và kiểm chứng biển Việt Nam; benchmark tải dài ngày/nhiều camera.
 - Tracker nâng cao, đồng bộ main/sub để đọc biển từ ảnh rõ; adapter hiện dùng ảnh của luồng phân tích.
 - Retention, backup/restore sản phẩm, migration nâng cấp DB, supervisor tiến trình AI độc lập, kiểm thử 72 giờ/pilot 7 ngày.

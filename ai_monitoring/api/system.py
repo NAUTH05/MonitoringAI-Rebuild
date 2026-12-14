@@ -66,6 +66,7 @@ def system(request: Request, user=Depends(current_user)):
         "memory_percent": psutil.virtual_memory().percent,
         "disk_free_gb": round(disk.free / 1024**3, 1),
         "capture_limit": runtime.settings.capture_limit,
+        "gateway": runtime.gateway.info(),
         "benchmark": {"enabled": runtime.bench.enabled, "error": runtime.bench.error},
         "model": {
             "detector_configured": bool(runtime.settings.detector_model or runtime.settings.detector_config),
@@ -84,7 +85,7 @@ def system(request: Request, user=Depends(current_user)):
         },
         "overlays": {key: value for key, value in list(runtime.overlay.items()) if allowed(user, key)},
         "capabilities": {
-            "preview": "Native H.264 MP4 + bounded JPEG WebSocket fallback / shared CPU capture",
+            "preview": "Native H.264 MP4, optional go2rtc WebRTC/MSE, bounded JPEG WebSocket fallback",
             "recording": False,
             "clip": True,
             "telegram": True,

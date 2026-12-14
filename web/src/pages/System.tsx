@@ -125,17 +125,37 @@ export default function SystemPage() {
         </section>
         <section className="panel">
           <div className="section-title">
-            <h2>Phạm vi bản nền tảng</h2>
+            <h2>Truyền hình ảnh RTSP</h2>
           </div>
           <div className="report-notes">
             <p>
-              Đã có: nguồn RTSP dùng chung, video MP4 native và preview đẩy dùng
-              chung, quy tắc module, ảnh và clip sự kiện, Telegram, video file,
-              xác minh, CSV và dữ liệu thử tách biệt.
+              <b>go2rtc {system.gateway?.version}</b> ·{" "}
+              {!system.gateway?.enabled
+                ? "Đã tắt, dùng JPEG qua WebSocket"
+                : system.gateway.ready
+                  ? "Đang chạy"
+                  : "Chưa sẵn sàng, dùng JPEG dự phòng"}
             </p>
+            {system.gateway?.enabled && (
+              <>
+                <p>
+                  API / RTSP / WebRTC · {system.gateway.ports.join(" / ")} ·{" "}
+                  {system.gateway.restarts} lần khởi động lại
+                </p>
+                {system.gateway.error && (
+                  <div className="notice danger-text">
+                    {system.gateway.error}
+                  </div>
+                )}
+                {!system.gateway.error && system.gateway.last_failure && (
+                  <p>Lỗi gần nhất · {system.gateway.last_failure}</p>
+                )}
+              </>
+            )}
             <p>
-              Chưa có: RTSP H.264 passthrough/WebRTC, ghi 24/7, retention tự
-              động và chứng nhận tải dài ngày.
+              WebRTC dành cho máy local. MSE phát qua kết nối của ứng dụng. Khi
+              chỉ xem qua go2rtc, bộ giải mã Python có thể nghỉ và FPS thu sẽ để
+              trống.
             </p>
             <p>
               Metadata dùng SQLite local mặc định; PostgreSQL có thể cấu hình
@@ -204,18 +224,20 @@ export default function SystemPage() {
                   <td>
                     {c.video?.clients.map((client, i) => (
                       <div key={i}>
-                        {client.transport === "native"
-                          ? "Native · delivery: —"
+                        {client.transport !== "jpeg-ws"
+                          ? client.transport
                           : `Delivery: ${client.delivery_fps.toFixed(1)}`}{" "}
                         · render: {client.render_fps?.toFixed(1) ?? "—"}
                         <small>
-                          {client.transport === "native"
-                            ? "Drop trình duyệt"
-                            : "Khung nguồn bỏ qua"}{" "}
+                          {client.transport === "webrtc"
+                            ? "Khung bỏ qua khi vẽ"
+                            : client.transport !== "jpeg-ws"
+                              ? "Drop trình duyệt"
+                              : "Khung nguồn bỏ qua"}{" "}
                           · {client.dropped_frames ?? "—"} ·{" "}
                           {client.transport === "native"
                             ? `lệch timeline: ${client.timeline_error_ms?.toFixed(0) ?? "—"}`
-                            : `tuổi khung: ${client.frame_age_ms?.toFixed(0) ?? "—"}`}{" "}
+                            : `${client.transport === "webrtc" ? "nhận → vẽ" : "tuổi khung"} ${client.frame_age_ms?.toFixed(0) ?? "—"}`}{" "}
                           ms
                         </small>
                       </div>

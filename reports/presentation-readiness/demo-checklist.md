@@ -1,0 +1,8 @@
+# Kịch bản demo ngày 18/12/2026
+
+1. **Chuẩn bị trước giờ trình bày.** Chạy theo [hướng dẫn](../../docs/PRESENTATION_READINESS.md), đăng nhập và mở Hệ thống. Kiểm tra gateway sẵn sàng, provider CUDA, worker AI, worker Telegram, dung lượng trống và nguồn phát. Giữ sẵn ảnh và clip đã kiểm tra trong [danh mục](artifacts-inventory.md).
+2. **Chọn nguồn.** Hai MP4 có sẵn là `test` và `đường`. Nếu dùng IP, tạm tắt một file để nhường bộ giải mã cho AI. Dùng H.264 khi có thể. Xem tên giao thức, chuyển từ lưới sang một ô rồi phóng to. Nếu nguồn IP chưa có hình ổn định, dùng MP4 ngay.
+3. **Giải thích FPS.** Tại Live View và Hệ thống, chỉ ra FPS nguồn, FPS thu, render và AI. Trình bày số đo 24,79 FPS video cùng 5,83 FPS AI là kết quả phát lại RTSP cục bộ. Không dùng số đó thay cho số đo camera vừa lắp.
+4. **Minh họa vùng cấm.** Mở vùng người dùng đã vẽ, kiểm tra đúng camera và đa giác. Nếu dùng IP mới, tự vẽ, lưu vùng rồi gán cho module. Để đối tượng đi vào vùng lâu hơn thời gian xác nhận. Kiểm tra track, lớp, độ tin cậy và trạng thái sự kiện. Không cần thay ngưỡng của hai file có sẵn.
+5. **Trình bày bằng chứng.** Lọc theo đúng camera, thời gian và chế độ thử hay vận hành. Mở ảnh, phát clip và giải thích cờ thiếu ngữ cảnh nếu có. Xem trạng thái hàng đợi Telegram theo bộ lọc đã cấu hình. Chỉ gửi thử khi đã chọn đúng nhóm và có chủ đích gửi.
+6. **Dự phòng.** Nếu mất mạng, bật lại file, phát lại từ đầu hoặc lặp, mở sự kiện có sẵn. Nếu gateway lỗi, xem thông báo ở Hệ thống và dùng JPEG dự phòng. Nếu cần tắt hẳn gateway, đặt `CAMAI_MEDIA_GATEWAY_ENABLED=false` trong `.env` rồi khởi động lại. Đóng ứng dụng bằng `.\scripts\stop.ps1 -Port 8100` sau buổi demo.

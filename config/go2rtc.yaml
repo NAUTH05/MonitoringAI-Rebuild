@@ -1,0 +1,21 @@
+# Private, process-local endpoints. No camera sources are written to this file.
+app:
+  modules: [api, ws, rtsp, webrtc, mp4]
+log:
+  level: error
+api:
+  listen: "127.0.0.1:${CAMAI_API_PORT}"
+  username: monitoring
+  password: "${CAMAI_GATEWAY_KEY}"
+  local_auth: true
+  allow_paths: [/api, /api/streams, /api/ws]
+rtsp:
+  listen: "127.0.0.1:${CAMAI_RTSP_PORT}"
+  default_query: video
+webrtc:
+  listen: "127.0.0.1:${CAMAI_RTC_PORT}/udp"
+  ice_servers: []
+  filters:
+    loopback: true
+    ips: ["127.0.0.1"]
+    networks: [udp4]

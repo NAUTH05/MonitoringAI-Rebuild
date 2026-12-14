@@ -26,6 +26,15 @@ describe("overlay timeline", () => {
       skipped(frame, { ...frame, sequence: 104, source_id: "other" }),
     ).toBe(0);
   });
+  it("discards observations from a different camera even if sequence and generation match", () => {
+    const live = {
+      ...frame,
+      camera_id: "a",
+      overlay: { ...frame.overlay!, camera_id: "b" },
+    };
+    expect(validOverlay(live, 4, 100)).toBe(false);
+    expect(validOverlay({ ...live, camera_id: "b" }, 4, 100)).toBe(true);
+  });
   it("holds observations briefly without tying video FPS to inference", () => {
     expect(validOverlay(frame, 4.4, 100.5)).toBe(true);
     expect(validOverlay(frame, 4.8, 100.9)).toBe(false);

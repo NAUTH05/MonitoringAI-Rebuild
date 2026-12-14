@@ -1,0 +1,14 @@
+trial,camera,transport,seconds,source_fps,videoHub_fps,render_fps,distinct,source_gaps,onnx_fps,latency_p50_ms,latency_p95_ms,hub_age_p50_ms,cpu_pct,python_rss_mib,gateway_rss_end_mib,gpu_pct,vram_mib
+before-off2,qa-0,jpeg-ws,17.36,25,25.05,25.0,434,0,0.0,490.39,493.38,23.5,35.56,175.9,0.0,14.12,1970.62
+after-off,qa-0,webrtc,17.43,25,idle,24.85,433,2,0.0,25.5,43.31,idle,23.46,102.38,28.35,17.06,1808.06
+before-ai-final,qa-0,jpeg-ws,17.4,25,25.06,25.0,435,0,5.86,490.56,497.25,16.0,35.76,1445.63,0.0,21.69,2211.56
+after-ai,qa-0,webrtc,17.51,25,25.02,24.79,434,4,5.83,32.12,38.56,16.0,34.73,1387.59,30.48,29.5,2077.44
+after-mse,qa-0,mse,17.36,25,idle,24.95,433,0,0.0,35.81,39.72,idle,27.64,103.65,19.28,16.94,1796.12
+after-degraded,qa-0,jpeg-ws,17.42,25,24.98,24.98,435,1,0.0,53.42,68.08,16.0,32.98,123.47,18.54,13.44,1946.44
+after-hevc,qa-0,jpeg-ws,17.33,25,24.99,24.99,433,0,0.0,47.6,50.48,16.0,27.28,116.43,18.48,14.44,2031.88
+before-file,qa-file,native,17.35,30,29.97,29.97,520,NOT MEASURED,0.0,NOT MEASURED,NOT MEASURED,16.0,24.01,171.21,0.0,14.5,1689.5
+after-file,qa-file,native,17.39,30,29.97,29.97,521,NOT MEASURED,0.0,NOT MEASURED,NOT MEASURED,15.5,32.11,172.71,12.78,15.88,1765.88
+after-grid-final,qa-0,webrtc,17.46,25,idle,24.97,436,0,0.0,52.35,74.44,idle,42.77,104.0,58.73,27.94,1966.19
+after-grid-final,qa-1,webrtc,17.46,25,idle,24.92,435,2,0.0,47.23,58.67,idle,42.77,104.0,58.73,27.94,1966.19
+after-grid-final,qa-2,webrtc,17.46,25,idle,24.86,434,2,0.0,41.8,52.53,idle,42.77,104.0,58.73,27.94,1966.19
+after-grid-final,qa-3,webrtc,17.46,25,idle,24.86,434,2,0.0,49.57,58.54,idle,42.77,104.0,58.73,27.94,1966.19

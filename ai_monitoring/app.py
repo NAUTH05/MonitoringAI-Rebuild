@@ -1,3 +1,4 @@
+import asyncio
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,11 +23,14 @@ def create_app(settings=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        if settings.start_worker:
-            app.state.runtime.start()
-        yield
-        app.state.runtime.close()
-        app.state.db.engine.dispose()
+        try:
+            await asyncio.to_thread(app.state.runtime.gateway.start)
+            if settings.start_worker:
+                app.state.runtime.start()
+            yield
+        finally:
+            await asyncio.to_thread(app.state.runtime.close)
+            app.state.db.engine.dispose()
 
     app = FastAPI(title="AI Monitoring", version=__version__, lifespan=lifespan, docs_url="/api/docs", redoc_url=None)
     app.state.settings = settings

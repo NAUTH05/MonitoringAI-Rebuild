@@ -100,9 +100,24 @@ export default function Live() {
         )}
       </div>
       <ErrorBox message={error} />
+      {system?.gateway?.enabled &&
+        !system.gateway.ready &&
+        shown.some((c) => c.enabled && c.source_kind === "rtsp") && (
+          <div className="notice">
+            {system.gateway.error} Đang dùng JPEG dự phòng.
+          </div>
+        )}
       {system &&
-        shown.filter((c) => c.enabled && c.source_kind !== "demo").length >
-          system.capture_limit && (
+        shown.filter(
+          (c) =>
+            c.enabled &&
+            c.source_kind !== "demo" &&
+            (c.source_kind !== "rtsp" ||
+              !system.gateway?.ready ||
+              Object.values(c.runtime.modules).some(
+                (m) => m.state === "applied",
+              )),
+        ).length > system.capture_limit && (
           <div className="notice">
             Bố cục vượt ngân sách {system.capture_limit} nguồn giải mã đồng
             thời. Một số camera sẽ chờ; giảm số nguồn đang bật để xem ổn định.

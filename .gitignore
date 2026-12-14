@@ -16,3 +16,5 @@ models/*.pt
 *.egg-info/
 .playwright-cli/
 output/
+/bin/go2rtc.exe
+/bin/go2rtc

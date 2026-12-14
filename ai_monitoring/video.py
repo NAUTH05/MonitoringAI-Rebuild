@@ -64,7 +64,14 @@ class Source:
                     self.url,
                     cv2.CAP_FFMPEG,
                     # A join between IDR frames may wait through a full 10 s GOP.
-                    [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 4000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 12000],
+                    [
+                        cv2.CAP_PROP_OPEN_TIMEOUT_MSEC,
+                        4000,
+                        cv2.CAP_PROP_READ_TIMEOUT_MSEC,
+                        12000,
+                        cv2.CAP_PROP_N_THREADS,
+                        1,
+                    ],
                 )
                 reported = cap.get(cv2.CAP_PROP_FPS)
                 self.source_fps = reported if math.isfinite(reported) and reported > 0 else None
@@ -75,6 +82,10 @@ class Source:
                     if not ok:
                         self.error = "Nguồn video bị gián đoạn; đang kết nối lại"
                         break
+                    if self.frame and time.monotonic() - self.frame.capture_monotonic >= 2:
+                        # A gateway may restore its upstream without closing our RTSP session.
+                        self.generation += 1
+                        self.arrivals.clear()
                     sequence += 1
                     self.publish(Frame(image, time.time(), sequence, generation=self.generation))
                     self.error = ""

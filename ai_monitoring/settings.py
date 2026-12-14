@@ -15,6 +15,14 @@ class Settings:
     provider: str = field(default_factory=lambda: os.getenv("CAMAI_PROVIDER", "CPUExecutionProvider"))
     secure_cookie: bool = field(default_factory=lambda: os.getenv("CAMAI_SECURE_COOKIE", "false").lower() == "true")
     start_worker: bool = True
+    gateway_enabled: bool = field(
+        default_factory=lambda: os.getenv("CAMAI_MEDIA_GATEWAY_ENABLED", "false").lower() == "true"
+    )
+    gateway_api: str = field(default_factory=lambda: os.getenv("CAMAI_MEDIA_GATEWAY_API_URL", "http://127.0.0.1:1984"))
+    gateway_rtsp: str = field(
+        default_factory=lambda: os.getenv("CAMAI_MEDIA_GATEWAY_RTSP_URL", "rtsp://127.0.0.1:8554")
+    )
+    gateway_webrtc: str = field(default_factory=lambda: os.getenv("CAMAI_MEDIA_GATEWAY_WEBRTC_PORT", "8555"))
     session_hours: int = 12
     capture_limit: int = 2
     stale_seconds: float = 10

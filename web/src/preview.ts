@@ -1,8 +1,11 @@
+import { GatewayPlayer, supportedCodecs, type Transport } from "./gateway";
 import { api, objectLabels } from "./api";
 import type { System, Zone } from "./types";
 
 export type Overlay = System["overlays"][string];
 export interface PreviewFrame {
+  camera_id?: string;
+  sent_at?: number;
   timestamp: number;
   sequence: number;
   generation: number;
@@ -21,6 +24,7 @@ export interface PreviewFrame {
   };
 }
 export interface PreviewStats {
+  transport: string;
   fallback: boolean;
   source?: number;
   capture?: number;
@@ -54,6 +58,7 @@ export function validOverlay(
   const m = frame.overlay;
   if (
     !m ||
+    (frame.camera_id != null && frame.camera_id !== m.camera_id) ||
     m.source_id !== frame.source_id ||
     m.generation !== frame.generation
   )
@@ -167,6 +172,10 @@ class SharedPreview {
   private video = document.createElement("video");
   private stopped = false;
   private native = false;
+  private live?: GatewayPlayer;
+  private age: number | null = null;
+  private reconnect = 1000;
+  private retryGateway = 0;
   private frame: PreviewFrame | null = null;
   private generation = "";
   private arrivals: number[] = [];
@@ -200,6 +209,13 @@ class SharedPreview {
     this.watchdog = window.setInterval(() => {
       if (!this.frame) return;
       const now = performance.now();
+      if (this.live) {
+        if (now - this.lastPaint > 800) {
+          this.frame = { ...this.frame, overlay: undefined };
+          this.notify(null, this.message);
+        }
+        return;
+      }
       const state = this.frame.playback?.state;
       if (now - this.lastReceipt > 2000) {
         this.video.pause();
@@ -221,6 +237,7 @@ class SharedPreview {
     const now = performance.now();
     this.arrivals = this.arrivals.filter((t) => now - t <= 5000);
     return {
+      transport: this.live?.mode ?? (this.native ? "native" : "jpeg-ws"),
       source: this.frame?.capture?.source_fps,
       capture: this.frame?.capture?.capture_fps,
       fallback: this.usingFallback,
@@ -230,14 +247,18 @@ class SharedPreview {
           ? ((this.arrivals.length - 1) * 1000) /
             (this.arrivals[this.arrivals.length - 1] - this.arrivals[0])
           : 0,
-      frame_age_ms:
-        this.native || !this.painted
+      frame_age_ms: this.live
+        ? this.age
+        : this.native || !this.painted
           ? null
           : Math.max(0, Date.now() - this.painted.timestamp * 1000),
-      decode_ms: this.native ? null : this.decodeMs,
-      dropped_frames: this.native
-        ? this.video.getVideoPlaybackQuality().droppedVideoFrames
-        : this.dropped,
+      decode_ms: this.native || this.live ? null : this.decodeMs,
+      dropped_frames:
+        this.live?.mode === "webrtc"
+          ? this.live.dropped
+          : this.native || this.live
+            ? this.video.getVideoPlaybackQuality().droppedVideoFrames
+            : this.dropped,
       timeline_error_ms: this.timelineError,
     };
   }
@@ -257,15 +278,31 @@ class SharedPreview {
         transport: string;
         media_url: string;
         file_fallback: boolean;
+        gateway_pending?: boolean;
+        webrtc?: boolean;
       }>("/cameras/" + this.id + "/preview", {
         signal: this.controller.signal,
       });
       if (this.stopped) return;
+      if (
+        hint.transport === "go2rtc" &&
+        typeof this.video.requestVideoFrameCallback === "function"
+      ) {
+        const modes: Transport[] = [];
+        if (hint.webrtc && typeof RTCPeerConnection !== "undefined")
+          modes.push("webrtc");
+        if (supportedCodecs().length) modes.push("mse");
+        this.openGateway(modes, modes.length > 0);
+        return;
+      }
       this.native =
         hint.transport === "native" &&
         typeof this.video.requestVideoFrameCallback === "function";
       this.usingFallback =
-        hint.file_fallback || (hint.transport === "native" && !this.native);
+        !!hint.gateway_pending ||
+        hint.transport === "go2rtc" ||
+        hint.file_fallback ||
+        (hint.transport === "native" && !this.native);
       if (this.native) {
         this.video.cancelVideoFrameCallback(this.callback);
         this.generation = "";
@@ -288,12 +325,84 @@ class SharedPreview {
         this.callback = this.video.requestVideoFrameCallback(tick);
       }
       this.connect();
+      if (hint.gateway_pending) this.scheduleUpgrade();
     } catch (e) {
       if (!this.stopped) {
         this.notify(null, (e as Error).message);
-        this.timer = window.setTimeout(() => void this.start(), 2000);
+        this.timer = window.setTimeout(() => void this.start(), this.reconnect);
+        this.reconnect = Math.min(15000, this.reconnect * 2);
       }
     }
+  }
+  private scheduleUpgrade(onlyIfStalled = false) {
+    clearTimeout(this.retryGateway);
+    this.retryGateway = window.setTimeout(async () => {
+      if (this.stopped || this.live) return;
+      if (onlyIfStalled && this.painted && performance.now() - this.lastPaint < 2500) return;
+      try {
+        const hint = await api<{ transport: string }>(
+          "/cameras/" + this.id + "/preview",
+          { signal: this.controller.signal },
+        );
+        if (this.stopped || this.live) return;
+        if (hint.transport === "go2rtc") {
+          this.socket?.close();
+          this.socket = undefined;
+          clearTimeout(this.timer);
+          this.frame = null;
+          this.painted = null;
+          void this.start();
+          return;
+        }
+      } catch {
+        if (this.stopped) return;
+      }
+      this.scheduleUpgrade(onlyIfStalled);
+    }, onlyIfStalled ? 15000 : 5000);
+  }
+  private openGateway(modes: Transport[], retry: boolean) {
+    if (this.stopped) return;
+    const mode = modes.shift();
+    this.frame = null;
+    this.painted = null;
+    this.arrivals = [];
+    this.age = null;
+    this.usingFallback = !mode;
+    if (!mode) {
+      this.notify(null, "Chuyển sang JPEG dự phòng…");
+      this.connect();
+      if (retry) this.scheduleUpgrade(true);
+      return;
+    }
+    this.notify(
+      null,
+      mode === "webrtc" ? "Đang kết nối WebRTC…" : "Đang mở MSE…",
+    );
+    this.live = new GatewayPlayer(
+      this.video,
+      this.id,
+      mode,
+      () => this.stats(),
+      (frame, age) => {
+        this.frame = frame;
+        this.age = age;
+        this.arrivals.push(performance.now());
+        this.reconnect = 1000;
+        this.notify(this.video, "");
+      },
+      (revoked, played) => {
+        this.live = undefined;
+        this.frame = null;
+        this.notify(null, "Đang kết nối lại video…");
+        if (revoked || played) {
+          this.timer = window.setTimeout(
+            () => void this.start(),
+            this.reconnect,
+          );
+          this.reconnect = Math.min(this.reconnect * 2, 15000);
+        } else this.openGateway(modes, retry);
+      },
+    );
   }
   private fallback() {
     if (!this.native || this.stopped) return;
@@ -433,6 +542,8 @@ class SharedPreview {
   }
   close() {
     this.stopped = true;
+    this.live?.close();
+    clearTimeout(this.retryGateway);
     this.controller.abort();
     clearTimeout(this.timer);
     clearInterval(this.watchdog);

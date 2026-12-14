@@ -1,4 +1,4 @@
-param([switch]$Gpu)
+param([switch]$Gpu, [switch]$Gateway)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location -LiteralPath $projectRoot
@@ -12,6 +12,10 @@ try {
     if ($LASTEXITCODE) { throw 'Could not install locked Python dependencies' }
     & .\.venv\Scripts\python.exe -m pip install --no-deps -e .
     if ($LASTEXITCODE) { throw 'Could not install project package' }
+    if ($Gateway) {
+        & .\.venv\Scripts\python.exe -m ai_monitoring.gateway_release
+        if ($LASTEXITCODE) { throw 'go2rtc verification or installation failed' }
+    }
     Push-Location web
     try {
         npm.cmd ci --no-fund --no-audit

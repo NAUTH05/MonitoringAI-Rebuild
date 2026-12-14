@@ -21,6 +21,7 @@ export interface ModuleState {
   error: string;
 }
 export interface CameraState {
+  gateway_error?: string;
   video?: {
     source_fps?: number;
     capture_fps?: number;
@@ -127,6 +128,15 @@ export interface CameraEvent {
   config_version: number;
 }
 export interface System {
+  gateway?: {
+    enabled: boolean;
+    ready: boolean;
+    version: string;
+    error: string;
+    last_failure: string;
+    restarts: number;
+    ports: number[];
+  };
   worker_online: boolean;
   telegram_worker_online?: boolean;
   cpu_percent: number;
@@ -158,6 +168,7 @@ export interface System {
   overlays: Record<
     string,
     {
+      camera_id?: string;
       timestamp: number;
       sequence: number;
       generation: number;
